@@ -3,6 +3,7 @@
   "displayName": "trimarketer.vibecoding",
   "version": "2.1.0",
   "author": "TriMarketer",
+  "repository": "https://github.com/trimarketer/trimarketer-vibecoding",
   "description": "Language-agnostic solo engineering framework combining Spec-Anchored Planning, Inverse Trust Pyramid (code/lint over prose), Runtime Verification Harnesses, 0-token safety hooks, independent convergence auditing, and Compound hardening.",
   "suggestedPrompts": [
     "Bootstrap AGENTS.md, specs/feature-map.md, and scripts/verify.sh safely for this project using trimarketer-verify-setup",

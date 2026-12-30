@@ -12,7 +12,7 @@ Thank you for helping improve this lightweight, language-agnostic engineering pl
 ## Local Setup & Verification
 
 ```bash
-git clone https://github.com/<your-username>/trimarketer-vibecoding.git
+git clone https://github.com/trimarketer/trimarketer-vibecoding.git
 cd trimarketer-vibecoding
 ./scripts/verify.sh
 ```

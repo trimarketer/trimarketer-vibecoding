@@ -57,14 +57,14 @@ trimarketer-vibecoding/
 ### Option A — Clone directly into your global Antigravity plugins folder
 
 ```bash
-git clone https://github.com/<your-username>/trimarketer-vibecoding.git \
+git clone https://github.com/trimarketer/trimarketer-vibecoding.git \
   ~/.gemini/config/plugins/trimarketer-vibecoding
 ```
 
 ### Option B — Clone elsewhere and symlink (recommended if you also develop the plugin)
 
 ```bash
-git clone https://github.com/<your-username>/trimarketer-vibecoding.git
+git clone https://github.com/trimarketer/trimarketer-vibecoding.git
 ln -s "$(pwd)/trimarketer-vibecoding" ~/.gemini/config/plugins/trimarketer-vibecoding
 ```
 
