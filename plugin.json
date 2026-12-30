@@ -1,0 +1,12 @@
+{
+  "name": "trimarketer-vibecoding",
+  "displayName": "trimarketer.vibecoding",
+  "version": "2.1.0",
+  "author": "TriMarketer",
+  "description": "Language-agnostic solo engineering framework combining Spec-Anchored Planning, Inverse Trust Pyramid (code/lint over prose), Runtime Verification Harnesses, 0-token safety hooks, independent convergence auditing, and Compound hardening.",
+  "suggestedPrompts": [
+    "Bootstrap AGENTS.md, specs/feature-map.md, and scripts/verify.sh safely for this project using trimarketer-verify-setup",
+    "Build a new feature with trimarketer-build starting from In Your Own Words, Attack the Premise, and clarifying questions",
+    "Run trimarketer-harden to audit god-files, purge slop comments, and promote prose rules into 0-token lint/type checks"
+  ]
+}
