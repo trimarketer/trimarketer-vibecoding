@@ -32,27 +32,48 @@ def make_clean_fixture(base_dir: str) -> str:
         "plugin.json": json.dumps(
             {
                 "name": "trimarketer-vibecoding",
-                "version": "2.1.0",
+                "version": "2.2.0",
                 "description": "Test fixture plugin",
+                "logo": "assets/logo.svg",
             }
         ),
-        "README.md": "# trimarketer.vibecoding (v2.1.0)\n",
-        "AGENTS.md": "# Project Constitution\n\nPrimary verify: `./scripts/verify.sh`\n",
+        "assets/logo.svg": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"></svg>\n',
+        "hooks.json": json.dumps(
+            {
+                "trimarketer-safety-guard": {
+                    "PreToolUse": [
+                        {
+                            "matcher": "read_file|write_file|edit_file|run_command",
+                            "hooks": [
+                                {
+                                    "type": "command",
+                                    "command": "python3 ./hooks/protect-secrets.py",
+                                    "timeout": 10,
+                                }
+                            ],
+                        }
+                    ]
+                }
+            }
+        ),
+        "hooks/protect-secrets.py": "#!/usr/bin/env python3\nprint('{\"decision\":\"allow\"}')\n",
+        "README.md": "# trimarketer.vibecoding (v2.2.0)\n",
+        ".agents/rules/repo-constitution.md": "# Project Constitution\n\nPrimary verify: `./scripts/verify.sh`\n",
         "specs/feature-map.md": "# Living Feature Map\n\n- hooks/protect-secrets.py\n",
-        "rules/AGENTS.md": "# trimarketer.vibecoding — Mandatory Engineering Gate (v2.1)\n",
+        "rules/AGENTS.md": "# trimarketer.vibecoding — Mandatory Engineering Gate (v2.2)\n",
         "agents/trimarketer-verifier.md": (
-            "---\nname: trimarketer-verifier\ndescription: v2.1\n---\n"
-            "# trimarketer-verifier (v2.1)\n"
+            "---\nname: trimarketer-verifier\ndescription: v2.2\n---\n"
+            "# trimarketer-verifier (v2.2)\n"
         ),
         "skills/trimarketer-build/SKILL.md": (
-            "---\nname: trimarketer-build\ndescription: v2.1\n---\n"
-            "# trimarketer-build (v2.1)\n"
+            "---\nname: trimarketer-build\ndescription: v2.2\n---\n"
+            "# trimarketer-build (v2.2)\n"
         ),
         "skills/trimarketer-harden/SKILL.md": (
-            "---\nname: trimarketer-harden\ndescription: v2.1\n---\n"
+            "---\nname: trimarketer-harden\ndescription: v2.2\n---\n"
         ),
         "skills/trimarketer-verify-setup/SKILL.md": (
-            "---\nname: trimarketer-verify-setup\ndescription: v2.1\n---\n"
+            "---\nname: trimarketer-verify-setup\ndescription: v2.2\n---\n"
         ),
     }
     for rel, content in files.items():
@@ -60,7 +81,7 @@ def make_clean_fixture(base_dir: str) -> str:
         os.makedirs(os.path.dirname(full), exist_ok=True)
         with open(full, "w", encoding="utf-8") as f:
             f.write(content)
-        os.chmod(full, 0o664)
+        os.chmod(full, 0o775 if rel.endswith(".py") else 0o664)
     for root, dirs, _ in os.walk(base_dir):
         os.chmod(root, 0o775)
         for d in dirs:
@@ -101,7 +122,7 @@ class TestCheckHygiene(unittest.TestCase):
             make_clean_fixture(tmp)
             rule_file = os.path.join(tmp, "rules", "AGENTS.md")
             with open(rule_file, "w", encoding="utf-8") as f:
-                f.write("# v2.1\n" + ("- rule line\n" * 31))
+                f.write("# v2.2\n" + ("- rule line\n" * 31))
             os.chmod(rule_file, 0o664)
             res = run_hygiene(tmp)
             self.assertNotEqual(res.returncode, 0)
@@ -111,7 +132,7 @@ class TestCheckHygiene(unittest.TestCase):
             make_clean_fixture(tmp)
             rule_file = os.path.join(tmp, "rules", "AGENTS.md")
             with open(rule_file, "w", encoding="utf-8") as f:
-                f.write("# v2.1\n" + ("x" * 3100) + "\n")
+                f.write("# v2.2\n" + ("x" * 3100) + "\n")
             os.chmod(rule_file, 0o664)
             res = run_hygiene(tmp)
             self.assertNotEqual(res.returncode, 0)
@@ -119,25 +140,80 @@ class TestCheckHygiene(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             make_clean_fixture(tmp)
-            root_agents = os.path.join(tmp, "AGENTS.md")
+            root_agents = os.path.join(tmp, ".agents", "rules", "repo-constitution.md")
             with open(root_agents, "w", encoding="utf-8") as f:
                 f.write("# Constitution\n" + ("- line\n" * 101))
             os.chmod(root_agents, 0o664)
             res = run_hygiene(tmp)
             self.assertNotEqual(res.returncode, 0)
+            self.assertIn("repo-constitution.md", res.stderr)
+
+    def test_fails_on_stray_root_agents_md_or_broken_hooks_config(self) -> None:
+        # F09 regression: root AGENTS.md triggers agy plugin validate --strict warning
+        with tempfile.TemporaryDirectory() as tmp:
+            make_clean_fixture(tmp)
+            stray = os.path.join(tmp, "AGENTS.md")
+            with open(stray, "w", encoding="utf-8") as f:
+                f.write("# Stray root AGENTS.md\n")
+            os.chmod(stray, 0o664)
+            res = run_hygiene(tmp)
+            self.assertNotEqual(res.returncode, 0)
             self.assertIn("AGENTS.md", res.stderr)
+
+        # F02 regression: mutated matcher missing required tool must fail hygiene check
+        with tempfile.TemporaryDirectory() as tmp:
+            make_clean_fixture(tmp)
+            hooks_file = os.path.join(tmp, "hooks.json")
+            with open(hooks_file, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "trimarketer-safety-guard": {
+                            "PreToolUse": [
+                                {
+                                    "matcher": "nonexistent_tool",
+                                    "hooks": [
+                                        {
+                                            "type": "command",
+                                            "command": "python3 ./hooks/protect-secrets.py",
+                                        }
+                                    ],
+                                }
+                            ]
+                        }
+                    },
+                    f,
+                )
+            os.chmod(hooks_file, 0o664)
+            res = run_hygiene(tmp)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("matcher", res.stderr.lower())
+
+        # F02 regression: missing hook script, non-executable hook script, or missing logo file must fail
+        with tempfile.TemporaryDirectory() as tmp:
+            make_clean_fixture(tmp)
+            os.chmod(os.path.join(tmp, "hooks", "protect-secrets.py"), 0o644)
+            res = run_hygiene(tmp)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("executable", res.stderr.lower())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            make_clean_fixture(tmp)
+            os.remove(os.path.join(tmp, "assets", "logo.svg"))
+            res = run_hygiene(tmp)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("logo", res.stderr.lower())
 
     def test_fails_on_missing_group_write_bit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             make_clean_fixture(tmp)
-            target = os.path.join(tmp, "AGENTS.md")
+            target = os.path.join(tmp, "README.md")
             os.chmod(target, 0o644)
             # Default portable mode (standard git clone umask 022) passes
             self.assertEqual(run_hygiene(tmp).returncode, 0)
             # Opt-in shared-checkout mode catches missing g+w
             res = run_hygiene(tmp, check_shared_perms=True)
             self.assertNotEqual(res.returncode, 0)
-            self.assertIn("AGENTS.md", res.stderr)
+            self.assertIn("README.md", res.stderr)
             self.assertIn("chmod", res.stderr)
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -152,7 +228,13 @@ class TestCheckHygiene(unittest.TestCase):
     def test_repo_root_hygiene_passes(self) -> None:
         res = run_hygiene(REPO_ROOT)
         self.assertEqual(res.returncode, 0, msg=res.stderr or res.stdout)
-        self.assertTrue(os.path.isfile(os.path.join(REPO_ROOT, "AGENTS.md")))
+        self.assertFalse(os.path.exists(os.path.join(REPO_ROOT, "AGENTS.md")))
+        self.assertTrue(
+            os.path.isfile(
+                os.path.join(REPO_ROOT, ".agents", "rules", "repo-constitution.md")
+            )
+        )
+        self.assertTrue(os.path.isfile(os.path.join(REPO_ROOT, "assets", "logo.svg")))
         self.assertTrue(os.path.isfile(os.path.join(REPO_ROOT, "specs", "feature-map.md")))
 
 

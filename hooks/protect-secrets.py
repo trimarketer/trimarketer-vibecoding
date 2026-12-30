@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """
-trimarketer.vibecoding v2.1 — 0-token deterministic PreToolUse safety guard.
+trimarketer.vibecoding v2.2 — 0-LLM-token deterministic PreToolUse safety guard.
 - Denies direct write_file/edit_file modifications to secret files (.env*, private keys,
   credentials), while allowing .env.example/.sample/.template/.schema.
-- Forces explicit user confirmation on destructive git operations (force-push, hard reset,
-  clean -f/--force, staging secret files) and shell writes to secret files.
+- Forces explicit user confirmation (force_ask) when read_file targets secret files so
+  raw secrets are not silently pulled into model context.
+- Forces explicit user confirmation (force_ask) on destructive git operations (force-push,
+  hard reset, clean -f/--force, staging secret files) and shell writes to secret files.
 """
 
 from __future__ import annotations
@@ -329,7 +331,7 @@ def main() -> None:
     raw_args = tool_call.get("args")
     args = raw_args if isinstance(raw_args, dict) else {}
 
-    if tool_name in ("write_file", "edit_file"):
+    if tool_name in ("read_file", "write_file", "edit_file"):
         path_val = str(
             args.get("Path")
             or args.get("TargetFile")
@@ -338,18 +340,32 @@ def main() -> None:
             or ""
         )
         if is_secret_path(path_val):
-            print(
-                json.dumps(
-                    {
-                        "decision": "deny",
-                        "reason": (
-                            f"[trimarketer.vibecoding] Blocked modifying secret file "
-                            f"'{os.path.basename(path_val.strip())}'. "
-                            "Edit secret files manually outside the agent, or update .env.example instead."
-                        ),
-                    }
+            base_name = os.path.basename(path_val.strip())
+            if tool_name == "read_file":
+                print(
+                    json.dumps(
+                        {
+                            "decision": "force_ask",
+                            "reason": (
+                                f"[trimarketer.vibecoding] Reading secret file '{base_name}' "
+                                "exposes sensitive values to model context. Explicit confirmation required."
+                            ),
+                        }
+                    )
                 )
-            )
+            else:
+                print(
+                    json.dumps(
+                        {
+                            "decision": "deny",
+                            "reason": (
+                                f"[trimarketer.vibecoding] Blocked modifying secret file "
+                                f"'{base_name}'. "
+                                "Edit secret files manually outside the agent, or update .env.example instead."
+                            ),
+                        }
+                    )
+                )
             return
 
     if tool_name == "run_command":

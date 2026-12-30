@@ -87,6 +87,18 @@ class TestProtectSecretsFileTools(unittest.TestCase):
                 res = run_hook(tool_payload("write_file", {key: "/tmp/.env"}))
                 self.assertEqual(res["decision"], "deny")
 
+    def test_gates_read_file_on_secrets_with_force_ask(self) -> None:
+        for secret in (".env", "/tmp/.env.local", "/home/user/.ssh/id_rsa", "certs/server.key", "AuthKey_1.p8", ".netrc", ".pypirc"):
+            with self.subTest(secret=secret):
+                res = run_hook(tool_payload("read_file", {"Path": secret}))
+                self.assertEqual(res["decision"], "force_ask")
+                self.assertIn("reason", res)
+
+        for safe in (".env.example", ".env.sample", ".env.template", ".env.schema", "README.md", "src/index.ts"):
+            with self.subTest(safe=safe):
+                res = run_hook(tool_payload("read_file", {"Path": safe}))
+                self.assertEqual(res["decision"], "allow")
+
 
 class TestProtectSecretsGitCommands(unittest.TestCase):
     def test_gates_destructive_git_commands_and_global_flags(self) -> None:
@@ -202,7 +214,7 @@ class TestProtectSecretsProtocol(unittest.TestCase):
         self.assertEqual(run_hook("{not json")["decision"], "allow")
         self.assertEqual(run_hook("[]")["decision"], "allow")
         self.assertEqual(run_hook("null")["decision"], "allow")
-        self.assertEqual(run_hook(tool_payload("read_file", {"Path": ".env"}))["decision"], "allow")
+        self.assertEqual(run_hook(tool_payload("unknown_tool", {"Path": ".env"}))["decision"], "allow")
 
 
 if __name__ == "__main__":
