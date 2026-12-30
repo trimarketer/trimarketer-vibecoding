@@ -1,10 +1,26 @@
 # trimarketer.vibecoding (v2.1.0)
 
+[![Verify Plugin](https://github.com/trimarketer/trimarketer-vibecoding/actions/workflows/ci.yml/badge.svg)](https://github.com/trimarketer/trimarketer-vibecoding/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
 A lightweight, language-agnostic Antigravity engineering plugin that helps solo builders and small teams ship reliable software with AI coding agents—without heavyweight orchestration overhead.
 
 It combines **Spec-Anchored Planning**, the **Inverse Trust Pyramid** (code/types/linters over prose), **Runtime Verification Harnesses**, **0-token Safety Hooks**, **Independent Convergence Auditing**, and **Compound Hardening**.
 
 > **Core philosophy:** *Spec aligns intent; Types/Linters/Hooks block errors at 0 tokens; Runtime Harnesses prove truth; Small loops prevent entropy; Compound pushes lessons down into code.*
+
+---
+
+## Why `trimarketer.vibecoding`? (Quick Comparison)
+
+| Dimension | Raw Prompting ("Vibe Coding") | Heavyweight Frameworks *(e.g. `superpowers`, `spec-kit`, 25+ skill packs)* | `trimarketer.vibecoding` |
+| :--- | :--- | :--- | :--- |
+| **Always-on context cost** | 0 | High (many skills/prompts competing for context) | **Ultra-lean** (`rules/AGENTS.md` ≤ 30 lines / 3 KB, enforced by CI) |
+| **Dependencies** | None | CLI / Node / multiple external tools | **Zero** (Python 3 stdlib + Bash only) |
+| **Small-fix friction** | None | Often heavy ceremony even for tiny fixes | **3-Tier right-sizing** (Tier 1 quick fix skips spec/plan ceremony) |
+| **Secret & git safety** | Prompt reminders only | Varies (mostly prompt rules) | **0-token `PreToolUse` hook** (blocks `.env`/keys, gates force-push/hard-reset) |
+| **Proof before "Done"** | Agent self-review | Multi-subagent loops per task (slow/token-heavy) | **Fail-closed `scripts/verify.sh`** + 1 fresh-context `<base-sha>` auditor |
+| **Existing (Brownfield) repos** | Easy to break working code | Designed mostly for greenfield | **Safe brownfield onboarding** + `>600`-line god-file & dirty-tree tripwires |
 
 ---
 
