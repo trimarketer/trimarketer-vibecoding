@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-Mechanical hygiene checks for the trimarketer-vibecoding repository (v2.3.0):
+Mechanical hygiene checks for the trimarketer-vibecoding repository (v2.3.1):
 1. Version sync between plugin.json, README.md, Antigravity/Claude/Codex manifests, and skills/agents/rules.
 2. Context budget guard on rules/AGENTS.md, adapters/claude/CLAUDE.md, adapters/codex/AGENTS.md
    (<=30 lines / <=3,000 bytes), and .agents/rules/repo-constitution.md (<=100 lines),
    plus blocking stray root AGENTS.md that breaks `agy plugin validate --strict`.
-3. Plugin manifests (logo, allowed keys, relative paths) and hooks.json integrity
-   across Antigravity, Claude Code, and OpenAI Codex (regex matchers + executable scripts).
+3. Plugin manifests (logo, allowed keys, relative paths, Claude `.md` agent file) and hooks.json
+   integrity across Antigravity, Claude Code, and OpenAI Codex (regex matchers, explicit
+   `--platform` flag, quoted `${CLAUDE_PLUGIN_ROOT}`, and executable scripts).
 4. Optional shared-repository group-writable (g+w) permission check.
 """
 
@@ -16,6 +17,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import stat
 import sys
 
@@ -67,7 +69,8 @@ def _check_matcher_coverage(
     pre_groups: list,
     required_tools: tuple[str, ...],
     root: str,
-    check_local_scripts: bool = True,
+    expected_platform: str,
+    require_quoted_claude_root: bool = False,
 ) -> list[str]:
     errors: list[str] = []
     active_matchers: list[str] = []
@@ -98,24 +101,48 @@ def _check_matcher_coverage(
             if not cmd:
                 errors.append(f"Empty handler command in '{label}'")
                 continue
-            if check_local_scripts:
-                for part in cmd.split():
-                    rel = None
-                    if part.startswith("./"):
-                        rel = part
-                    elif part.startswith("${CLAUDE_PLUGIN_ROOT}/"):
-                        rel = "./" + part[len("${CLAUDE_PLUGIN_ROOT}/") :]
-                    if rel:
-                        script_full = os.path.normpath(os.path.join(root, rel))
-                        if not os.path.isfile(script_full):
-                            errors.append(
-                                f"Missing hook script referenced by {label}: {rel}"
-                            )
-                        elif not os.access(script_full, os.X_OK):
-                            errors.append(
-                                f"Hook script referenced by {label} is not executable: "
-                                f"{rel} (fix: chmod +x '{rel}')"
-                            )
+
+            if require_quoted_claude_root and "${CLAUDE_PLUGIN_ROOT}" in cmd:
+                if '"${CLAUDE_PLUGIN_ROOT}/' not in cmd:
+                    errors.append(
+                        f"Handler command in '{label}' must wrap ${{CLAUDE_PLUGIN_ROOT}} path in double quotes for space-containing install paths"
+                    )
+
+            try:
+                parts = shlex.split(cmd, posix=True)
+            except ValueError as exc:
+                errors.append(f"Malformed shell quoting in '{label}' command {cmd!r}: {exc}")
+                continue
+
+            # Require explicit `--platform <expected_platform>` flag
+            has_platform = False
+            for idx, part in enumerate(parts):
+                if part == "--platform" and idx + 1 < len(parts) and parts[idx + 1] == expected_platform:
+                    has_platform = True
+                elif part == f"--platform={expected_platform}":
+                    has_platform = True
+            if not has_platform:
+                errors.append(
+                    f"Handler command in '{label}' must pass explicit '--platform {expected_platform}'"
+                )
+
+            for part in parts:
+                rel = None
+                if part.startswith("./"):
+                    rel = part
+                elif part.startswith("${CLAUDE_PLUGIN_ROOT}/"):
+                    rel = "./" + part[len("${CLAUDE_PLUGIN_ROOT}/") :]
+                if rel:
+                    script_full = os.path.normpath(os.path.join(root, rel))
+                    if not os.path.isfile(script_full):
+                        errors.append(
+                            f"Missing hook script referenced by {label}: {rel}"
+                        )
+                    elif not os.access(script_full, os.X_OK):
+                        errors.append(
+                            f"Hook script referenced by {label} is not executable: "
+                            f"{rel} (fix: chmod +x '{rel}')"
+                        )
 
     for required_tool in required_tools:
         covered = any(
@@ -296,21 +323,42 @@ def check_plugin_and_hooks(root: str) -> list[str]:
                         active_pre.extend(pre_groups)
                 errors.extend(
                     _check_matcher_coverage(
-                        "hooks.json", active_pre, REQUIRED_ANTIGRAVITY_TOOLS, root
+                        "hooks.json",
+                        active_pre,
+                        REQUIRED_ANTIGRAVITY_TOOLS,
+                        root,
+                        expected_platform="antigravity",
                     )
                 )
 
-    # 3. Claude Code plugin manifest + hooks.json
+    # 3. Claude Code plugin manifest (.md agents rule) + hooks.json
     claude_plugin_path = os.path.join(root, ".claude-plugin", "plugin.json")
     if os.path.isfile(claude_plugin_path):
         try:
             with open(claude_plugin_path, encoding="utf-8") as f:
                 cplugin = json.load(f)
-            for key in ("skills", "agents", "hooks"):
+            for key in ("skills", "hooks"):
                 rel = str(cplugin.get(key) or "").strip()
                 if not rel or not os.path.exists(os.path.normpath(os.path.join(root, rel))):
                     errors.append(
                         f"Missing or broken '{key}' path in .claude-plugin/plugin.json: {rel!r}"
+                    )
+            raw_agents = cplugin.get("agents")
+            agent_entries = (
+                [raw_agents]
+                if isinstance(raw_agents, str)
+                else (raw_agents if isinstance(raw_agents, list) else [])
+            )
+            if not agent_entries:
+                errors.append("Missing 'agents' entry in .claude-plugin/plugin.json")
+            for agent_rel in agent_entries:
+                if not isinstance(agent_rel, str) or not agent_rel.endswith(".md"):
+                    errors.append(
+                        f".claude-plugin/plugin.json 'agents' entries must end with '.md', got: {agent_rel!r}"
+                    )
+                elif not os.path.isfile(os.path.normpath(os.path.join(root, agent_rel))):
+                    errors.append(
+                        f"Missing Claude agent file referenced by .claude-plugin/plugin.json: {agent_rel!r}"
                     )
         except Exception as exc:
             errors.append(f"Invalid JSON in .claude-plugin/plugin.json: {exc}")
@@ -328,13 +376,33 @@ def check_plugin_and_hooks(root: str) -> list[str]:
             else:
                 errors.extend(
                     _check_matcher_coverage(
-                        "adapters/claude/hooks.json", pre, REQUIRED_CLAUDE_TOOLS, root
+                        "adapters/claude/hooks.json",
+                        pre,
+                        REQUIRED_CLAUDE_TOOLS,
+                        root,
+                        expected_platform="claude",
+                        require_quoted_claude_root=True,
                     )
                 )
         except Exception as exc:
             errors.append(f"Invalid JSON in adapters/claude/hooks.json: {exc}")
 
     # 4. Codex marketplace, plugin manifest, hooks.json, and verifier TOML
+    codex_plugin_path = os.path.join(root, ".codex-plugin", "plugin.json")
+    if os.path.isfile(codex_plugin_path):
+        try:
+            with open(codex_plugin_path, encoding="utf-8") as f:
+                xplugin = json.load(f)
+            skills_rel = str(xplugin.get("skills") or "").strip()
+            if not skills_rel or not os.path.isdir(
+                os.path.normpath(os.path.join(root, skills_rel))
+            ):
+                errors.append(
+                    f"Missing or broken 'skills' directory in .codex-plugin/plugin.json: {skills_rel!r}"
+                )
+        except Exception as exc:
+            errors.append(f"Invalid JSON in .codex-plugin/plugin.json: {exc}")
+
     codex_market_path = os.path.join(root, ".agents", "plugins", "marketplace.json")
     if not os.path.isfile(codex_market_path):
         errors.append("Missing .agents/plugins/marketplace.json")
@@ -360,7 +428,11 @@ def check_plugin_and_hooks(root: str) -> list[str]:
             else:
                 errors.extend(
                     _check_matcher_coverage(
-                        "adapters/codex/hooks.json", pre, REQUIRED_CODEX_TOOLS, root
+                        "adapters/codex/hooks.json",
+                        pre,
+                        REQUIRED_CODEX_TOOLS,
+                        root,
+                        expected_platform="codex",
                     )
                 )
         except Exception as exc:

@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """
-trimarketer.vibecoding v2.3 — 0-LLM-token deterministic PreToolUse safety guard.
-Supports Antigravity (`toolCall` -> `{decision, reason}`) and Claude Code / OpenAI Codex
-(`tool_name` / `hook_event_name` -> `{hookSpecificOutput: {permissionDecision, ...}}`):
-- Denies direct file writes/edits/patches (write_file, edit_file, Write, Edit, MultiEdit,
-  Codex apply_patch) to secret files (.env*, private keys, .netrc, .pypirc), while allowing
-  .env.example/.sample/.template/.schema.
-- Forces explicit user confirmation (force_ask / ask) when reading secret files (read_file,
-  Read) so raw secrets are not silently pulled into model context.
-- Forces explicit user confirmation (force_ask / ask) on destructive git operations
-  (force-push, hard reset, clean -f/--force, staging secrets) and shell writes to secrets.
+trimarketer.vibecoding v2.3.1 — 0-LLM-token deterministic PreToolUse safety guard.
+Separates permission contracts across Antigravity, Claude Code, and OpenAI Codex via `--platform`:
+- Antigravity (`--platform antigravity` or `toolCall` envelope): returns `{decision: allow|force_ask|deny}`.
+- Claude Code (`--platform claude`): neutral passthrough (exit 0, empty stdout) on safe calls so native
+  interactive prompts are never bypassed; `ask` on secret reads & destructive git/shell ops; `deny` on
+  direct secret writes/edits.
+- OpenAI Codex (`--platform codex`): neutral passthrough (exit 0, empty stdout) on safe calls; `deny`
+  (with manual-review guidance) on secret reads, secret writes, `apply_patch` (source & destination),
+  and destructive git/shell ops since Codex PreToolUse does not support `ask`.
 """
 
 from __future__ import annotations
@@ -322,6 +321,21 @@ def extract_patch_paths(patch_text: str) -> list[str]:
     return paths
 
 
+def _parse_platform_arg(argv: list[str]) -> str:
+    platform = "auto"
+    idx = 1
+    while idx < len(argv):
+        arg = argv[idx]
+        if arg == "--platform" and idx + 1 < len(argv):
+            platform = argv[idx + 1].strip().lower()
+            idx += 2
+            continue
+        if arg.startswith("--platform="):
+            platform = arg.split("=", 1)[1].strip().lower()
+        idx += 1
+    return platform if platform in ("antigravity", "claude", "codex") else "auto"
+
+
 def _emit_antigravity(decision: str, reason: str | None = None) -> None:
     out: dict[str, str] = {"decision": decision}
     if reason:
@@ -329,15 +343,49 @@ def _emit_antigravity(decision: str, reason: str | None = None) -> None:
     print(json.dumps(out))
 
 
-def _emit_claude_codex(decision: str, reason: str | None = None) -> None:
-    mapped = "ask" if decision == "force_ask" else decision
-    hso: dict[str, str] = {
-        "hookEventName": "PreToolUse",
-        "permissionDecision": mapped,
-    }
-    if reason:
-        hso["permissionDecisionReason"] = reason
-    print(json.dumps({"hookSpecificOutput": hso}))
+def _emit_hook_specific(permission_decision: str, reason: str) -> None:
+    print(
+        json.dumps(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": permission_decision,
+                    "permissionDecisionReason": reason,
+                }
+            }
+        )
+    )
+
+
+def _emit_claude(decision: str, detail: str | None = None) -> None:
+    if decision == "allow":
+        # Neutral passthrough: empty stdout + exit 0 preserves Claude Code's native permission flow.
+        return
+    mapped = "ask" if decision == "force_ask" else "deny"
+    if mapped == "ask":
+        reason = f"[trimarketer.vibecoding] {detail} Explicit confirmation required."
+    else:
+        reason = f"[trimarketer.vibecoding] {detail}"
+    _emit_hook_specific(mapped, reason)
+
+
+def _emit_codex(decision: str, detail: str | None = None, legacy_fallback: bool = False) -> None:
+    if decision == "allow":
+        # Neutral passthrough: empty stdout + exit 0 lets normal Codex execution proceed.
+        return
+    if decision == "force_ask":
+        suffix = (
+            "Blocked for safety (Codex PreToolUse does not support interactive 'ask'). "
+            "Review carefully and run this action manually in your terminal if intended."
+        )
+        if legacy_fallback:
+            suffix += (
+                " (Tip: re-run 'python3 scripts/install.py' to pass explicit --platform claude|codex.)"
+            )
+        reason = f"[trimarketer.vibecoding] {detail} {suffix}"
+    else:
+        reason = f"[trimarketer.vibecoding] {detail}"
+    _emit_hook_specific("deny", reason)
 
 
 def _evaluate_file_paths(paths: Iterable[str], is_read: bool) -> tuple[str, str | None]:
@@ -347,34 +395,107 @@ def _evaluate_file_paths(paths: Iterable[str], is_read: bool) -> tuple[str, str 
             if is_read:
                 return (
                     "force_ask",
-                    f"[trimarketer.vibecoding] Reading secret file '{base_name}' "
-                    "exposes sensitive values to model context. Explicit confirmation required.",
+                    f"Reading secret file '{base_name}' exposes sensitive values to model context.",
                 )
             return (
                 "deny",
-                f"[trimarketer.vibecoding] Blocked modifying secret file '{base_name}'. "
+                f"Blocked modifying secret file '{base_name}'. "
                 "Edit secret files manually outside the agent, or update .env.example instead.",
             )
     return ("allow", None)
 
 
+def _evaluate_claude_or_codex_payload(payload: dict) -> tuple[str, str | None]:
+    tool_name = str(payload.get("tool_name") or "")
+    raw_input = payload.get("tool_input")
+    tool_input = raw_input if isinstance(raw_input, dict) else {}
+
+    if tool_name == "Read":
+        path_val = str(
+            tool_input.get("file_path")
+            or tool_input.get("path")
+            or tool_input.get("Path")
+            or ""
+        )
+        return _evaluate_file_paths([path_val], is_read=True)
+
+    if tool_name in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+        paths: list[str] = []
+        primary = str(
+            tool_input.get("file_path")
+            or tool_input.get("notebook_path")
+            or tool_input.get("path")
+            or tool_input.get("Path")
+            or ""
+        )
+        if primary:
+            paths.append(primary)
+        edits = tool_input.get("edits")
+        if isinstance(edits, list):
+            for item in edits:
+                if isinstance(item, dict):
+                    ep = str(item.get("file_path") or item.get("path") or "")
+                    if ep:
+                        paths.append(ep)
+        return _evaluate_file_paths(paths, is_read=False)
+
+    if tool_name == "apply_patch":
+        patch_str = str(
+            tool_input.get("command")
+            or tool_input.get("input")
+            or tool_input.get("patch")
+            or ""
+        )
+        return _evaluate_file_paths(extract_patch_paths(patch_str), is_read=False)
+
+    if tool_name == "Bash":
+        cmd = str(tool_input.get("command") or tool_input.get("CommandLine") or "")
+        reason = inspect_command(cmd)
+        if reason:
+            return ("force_ask", reason)
+        return ("allow", None)
+
+    return ("allow", None)
+
+
 def main() -> None:
+    platform = _parse_platform_arg(sys.argv)
+
     try:
         raw = sys.stdin.read()
         if not raw.strip():
+            if platform in ("claude", "codex"):
+                return
             _emit_antigravity("allow")
             return
         payload = json.loads(raw)
         if not isinstance(payload, dict):
+            if platform in ("claude", "codex"):
+                return
             _emit_antigravity("allow")
             return
     except Exception:
+        if platform in ("claude", "codex"):
+            return
         _emit_antigravity("allow")
         return
 
-    # Dialect 1: Antigravity (`toolCall`)
+    if platform == "claude":
+        decision, detail = _evaluate_claude_or_codex_payload(payload)
+        _emit_claude(decision, detail)
+        return
+
+    if platform == "codex":
+        decision, detail = _evaluate_claude_or_codex_payload(payload)
+        _emit_codex(decision, detail, legacy_fallback=False)
+        return
+
+    # Antigravity explicit OR auto-detected `toolCall`
     tool_call = payload.get("toolCall")
-    if isinstance(tool_call, dict):
+    if platform == "antigravity" or isinstance(tool_call, dict):
+        if not isinstance(tool_call, dict):
+            _emit_antigravity("allow")
+            return
         tool_name = str(tool_call.get("name") or "")
         raw_args = tool_call.get("args")
         args = raw_args if isinstance(raw_args, dict) else {}
@@ -387,8 +508,18 @@ def main() -> None:
                 or args.get("path")
                 or ""
             )
-            decision, reason = _evaluate_file_paths([path_val], is_read=(tool_name == "read_file"))
-            _emit_antigravity(decision, reason)
+            decision, detail = _evaluate_file_paths(
+                [path_val], is_read=(tool_name == "read_file")
+            )
+            if decision == "allow":
+                _emit_antigravity("allow")
+            elif decision == "force_ask":
+                _emit_antigravity(
+                    "force_ask",
+                    f"[trimarketer.vibecoding] {detail} Explicit confirmation required.",
+                )
+            else:
+                _emit_antigravity("deny", f"[trimarketer.vibecoding] {detail}")
             return
 
         if tool_name == "run_command":
@@ -404,68 +535,11 @@ def main() -> None:
         _emit_antigravity("allow")
         return
 
-    # Dialect 2: Claude Code / OpenAI Codex (`tool_name` / `hook_event_name`)
+    # Legacy fallback when --platform was omitted on a Claude/Codex-shaped payload:
+    # never infer platform from tool_name; use fail-safe neutral passthrough + conservative deny.
     if "tool_name" in payload or "hook_event_name" in payload:
-        tool_name = str(payload.get("tool_name") or "")
-        raw_input = payload.get("tool_input")
-        tool_input = raw_input if isinstance(raw_input, dict) else {}
-
-        if tool_name == "Read":
-            path_val = str(
-                tool_input.get("file_path")
-                or tool_input.get("path")
-                or tool_input.get("Path")
-                or ""
-            )
-            decision, reason = _evaluate_file_paths([path_val], is_read=True)
-            _emit_claude_codex(decision, reason)
-            return
-
-        if tool_name in ("Write", "Edit", "MultiEdit"):
-            paths: list[str] = []
-            primary = str(
-                tool_input.get("file_path")
-                or tool_input.get("path")
-                or tool_input.get("Path")
-                or ""
-            )
-            if primary:
-                paths.append(primary)
-            edits = tool_input.get("edits")
-            if isinstance(edits, list):
-                for item in edits:
-                    if isinstance(item, dict):
-                        ep = str(item.get("file_path") or item.get("path") or "")
-                        if ep:
-                            paths.append(ep)
-            decision, reason = _evaluate_file_paths(paths, is_read=False)
-            _emit_claude_codex(decision, reason)
-            return
-
-        if tool_name == "apply_patch":
-            patch_str = str(
-                tool_input.get("input")
-                or tool_input.get("patch")
-                or tool_input.get("command")
-                or ""
-            )
-            decision, reason = _evaluate_file_paths(
-                extract_patch_paths(patch_str), is_read=False
-            )
-            _emit_claude_codex(decision, reason)
-            return
-
-        if tool_name == "Bash":
-            cmd = str(tool_input.get("command") or tool_input.get("CommandLine") or "")
-            reason = inspect_command(cmd)
-            if reason:
-                _emit_claude_codex(
-                    "force_ask",
-                    f"[trimarketer.vibecoding] {reason} Explicit confirmation required.",
-                )
-                return
-
-        _emit_claude_codex("allow")
+        decision, detail = _evaluate_claude_or_codex_payload(payload)
+        _emit_codex(decision, detail, legacy_fallback=True)
         return
 
     _emit_antigravity("allow")

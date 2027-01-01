@@ -1,7 +1,7 @@
 {
   "name": "trimarketer-vibecoding",
   "displayName": "trimarketer.vibecoding",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Lightweight, verifiable AI coding framework (Spec-Anchored Planning, Inverse Trust Pyramid, fail-closed Runtime Verification Harnesses, 0-LLM-token PreToolUse safety hooks, bounded independent auditing, and safe Brownfield onboarding).",
   "author": {
     "name": "TriMarketer"
@@ -9,6 +9,6 @@
   "repository": "https://github.com/trimarketer/trimarketer-vibecoding",
   "license": "MIT",
   "skills": "./skills",
-  "agents": "./adapters/claude/agents",
+  "agents": "./adapters/claude/agents/trimarketer-verifier.md",
   "hooks": "./adapters/claude/hooks.json"
 }

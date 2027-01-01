@@ -4,9 +4,61 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      require_all_clis:
+        description: "Require agy, claude, and codex CLIs (fail closed with INCOMPLETE exit 2 if any is missing)"
+        required: false
+        default: true
+        type: boolean
 
 jobs:
   verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.12"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Check whitespace & git diff hygiene
+        run: git diff --check
+
+      - name: Run deterministic self-verification harness
+        run: ./scripts/verify.sh
+
+      - name: Record Platform CLI Evidence Matrix
+        run: |
+          {
+            echo "### Platform CLI Verification Status"
+            echo "| Platform CLI | Status on Runner | Re-Verify Command |"
+            echo "| :--- | :--- | :--- |"
+            if command -v agy >/dev/null 2>&1; then
+              echo "| Antigravity (\`agy\`) | **PASS** (\`$(agy --version | head -n 1)\`) | \`agy plugin validate . --strict --json\` |"
+            else
+              echo "| Antigravity (\`agy\`) | **INCOMPLETE** (CLI not installed on Ubuntu runner) | \`agy plugin validate . --strict --json\` |"
+            fi
+            if command -v claude >/dev/null 2>&1; then
+              echo "| Claude Code (\`claude\`) | **PASS** (\`$(claude --version | head -n 1)\`) | \`claude plugin validate . && claude plugin validate .claude-plugin/plugin.json\` |"
+            else
+              echo "| Claude Code (\`claude\`) | **INCOMPLETE** (CLI not installed on Ubuntu runner) | \`claude plugin validate . && claude plugin validate .claude-plugin/plugin.json\` |"
+            fi
+            if command -v codex >/dev/null 2>&1; then
+              echo "| OpenAI Codex (\`codex\`) | **PASS** (\`$(codex --version | head -n 1)\`) | \`./scripts/verify.sh\` (runs isolated \`CODEX_HOME\` CLI tests) |"
+            else
+              echo "| OpenAI Codex (\`codex\`) | **INCOMPLETE** (CLI not installed on Ubuntu runner) | \`./scripts/verify.sh\` (on machine with \`codex\` installed) |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release-cli-gate:
+    if: github.event_name == 'workflow_dispatch' && inputs.require_all_clis == true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -17,5 +69,5 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run self-verification harness
-        run: ./scripts/verify.sh
+      - name: Enforce full 3-CLI release sign-off (fails closed with INCOMPLETE exit 2 if any CLI missing)
+        run: ./scripts/verify.sh --require-all-clis

@@ -32,7 +32,7 @@ def make_clean_fixture(base_dir: str) -> str:
         "plugin.json": json.dumps(
             {
                 "name": "trimarketer-vibecoding",
-                "version": "2.3.0",
+                "version": "2.3.1",
                 "description": "Test fixture plugin",
                 "logo": "assets/logo.svg",
             }
@@ -40,16 +40,16 @@ def make_clean_fixture(base_dir: str) -> str:
         ".claude-plugin/plugin.json": json.dumps(
             {
                 "name": "trimarketer-vibecoding",
-                "version": "2.3.0",
+                "version": "2.3.1",
                 "skills": "./skills",
-                "agents": "./adapters/claude/agents",
+                "agents": "./adapters/claude/agents/trimarketer-verifier.md",
                 "hooks": "./adapters/claude/hooks.json",
             }
         ),
         ".claude-plugin/marketplace.json": json.dumps(
             {
                 "name": "trimarketer-vibecoding",
-                "version": "2.3.0",
+                "version": "2.3.1",
                 "owner": {"name": "TriMarketer"},
                 "plugins": [{"name": "trimarketer-vibecoding", "source": "./"}],
             }
@@ -57,7 +57,7 @@ def make_clean_fixture(base_dir: str) -> str:
         ".codex-plugin/plugin.json": json.dumps(
             {
                 "name": "trimarketer-vibecoding",
-                "version": "2.3.0",
+                "version": "2.3.1",
                 "skills": "./skills/",
             }
         ),
@@ -82,7 +82,7 @@ def make_clean_fixture(base_dir: str) -> str:
                             "hooks": [
                                 {
                                     "type": "command",
-                                    "command": "python3 ./hooks/protect-secrets.py",
+                                    "command": "python3 ./hooks/protect-secrets.py --platform antigravity",
                                     "timeout": 10,
                                 }
                             ],
@@ -96,11 +96,11 @@ def make_clean_fixture(base_dir: str) -> str:
                 "hooks": {
                     "PreToolUse": [
                         {
-                            "matcher": "Read|Write|Edit|MultiEdit|Bash",
+                            "matcher": "Read|Write|Edit|MultiEdit|NotebookEdit|Bash",
                             "hooks": [
                                 {
                                     "type": "command",
-                                    "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/protect-secrets.py",
+                                    "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/protect-secrets.py" --platform claude',
                                     "timeout": 10,
                                 }
                             ],
@@ -122,7 +122,7 @@ def make_clean_fixture(base_dir: str) -> str:
                             "hooks": [
                                 {
                                     "type": "command",
-                                    "command": "python3 ./hooks/protect-secrets.py",
+                                    "command": "python3 ./hooks/protect-secrets.py --platform codex",
                                     "timeout": 10,
                                 }
                             ],
@@ -139,7 +139,7 @@ def make_clean_fixture(base_dir: str) -> str:
             'developer_instructions = "Audit v2.3"\n'
         ),
         "hooks/protect-secrets.py": "#!/usr/bin/env python3\nprint('{\"decision\":\"allow\"}')\n",
-        "README.md": "# trimarketer.vibecoding (v2.3.0)\n",
+        "README.md": "# trimarketer.vibecoding (v2.3.1)\n",
         ".agents/rules/repo-constitution.md": "# Project Constitution\n\nPrimary verify: `./scripts/verify.sh`\n",
         "specs/feature-map.md": "# Living Feature Map\n\n- hooks/protect-secrets.py\n",
         "rules/AGENTS.md": "# trimarketer.vibecoding — Mandatory Engineering Gate (v2.3)\n",
@@ -284,6 +284,26 @@ class TestCheckHygiene(unittest.TestCase):
             res = run_hygiene(tmp)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("logo", res.stderr.lower())
+
+        # v2.3.1 regression: Claude plugin.json agents directory (not ending in .md) must fail
+        with tempfile.TemporaryDirectory() as tmp:
+            make_clean_fixture(tmp)
+            cp = os.path.join(tmp, ".claude-plugin", "plugin.json")
+            with open(cp, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "name": "trimarketer-vibecoding",
+                        "version": "2.3.1",
+                        "skills": "./skills",
+                        "agents": "./adapters/claude/agents",
+                        "hooks": "./adapters/claude/hooks.json",
+                    },
+                    f,
+                )
+            os.chmod(cp, 0o664)
+            res = run_hygiene(tmp)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn(".md", res.stderr)
 
     def test_fails_on_missing_group_write_bit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

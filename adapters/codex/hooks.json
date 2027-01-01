@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ./hooks/protect-secrets.py",
+            "command": "python3 ./hooks/protect-secrets.py --platform codex",
             "timeout": 10
           }
         ]

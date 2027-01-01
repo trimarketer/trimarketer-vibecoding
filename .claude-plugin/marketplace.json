@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "trimarketer-vibecoding",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Lightweight, verifiable AI coding framework for Antigravity, Claude Code, and OpenAI Codex.",
   "owner": {
     "name": "TriMarketer"

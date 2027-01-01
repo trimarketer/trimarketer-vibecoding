@@ -1,4 +1,4 @@
-# trimarketer.vibecoding (v2.3.0)
+# trimarketer.vibecoding (v2.3.1)
 
 [![Verify Plugin](https://github.com/trimarketer/trimarketer-vibecoding/actions/workflows/ci.yml/badge.svg)](https://github.com/trimarketer/trimarketer-vibecoding/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
@@ -7,95 +7,114 @@
 
 `trimarketer.vibecoding` is a language-agnostic engineering framework built for solo builders and small teams who want AI coding agents to **prove their work before calling it done**—from one single repository with **zero external dependencies**.
 
-- **What problem it solves:** Stops agents from coding before aligning on intent, silently reading or overwriting `.env` secrets, breaking working brownfield codebases, or declaring "Done" when only mocked unit tests passed.
+- **What problem it solves:** Stops agents from coding before aligning on intent, silently reading or overwriting `.env` secrets, bypassing native CLI permission prompts, breaking working brownfield codebases, or declaring "Done" when only mocked unit tests passed.
 - **Who it is for:** Developers and technical founders using **Antigravity**, **Claude Code**, or **OpenAI Codex CLI** across TypeScript, Python, Rust, Go, or any POSIX-compatible stack.
-- **What you get:** Risk-first 3-tier sizing, a unified 0-LLM-token `PreToolUse` safety hook (covering `write_file`/`Write`/`Edit`/`apply_patch`, `read_file`/`Read`, and `run_command`/`Bash`), a single fail-closed `./scripts/verify.sh` static + runtime harness, and a bounded fresh-context auditor (`trimarketer-verifier`).
+- **What you get:** Risk-first 3-tier sizing, an explicit per-platform 0-LLM-token `PreToolUse` safety hook (`--platform antigravity|claude|codex`), an ownership-tracked transactional installer (`scripts/install.py`), a single fail-closed `./scripts/verify.sh` harness, and a bounded fresh-context auditor (`trimarketer-verifier`).
 
 > **Core philosophy (Inverse Trust Pyramid):** *Spec aligns intent; Types/Linters/Hooks block errors at 0 LLM tokens; Runtime Harnesses prove truth; Small loops prevent entropy; Compound pushes lessons down into code.*
 
 ---
 
-## Quick Start (Pick Your Platform)
+## Quick Start, Upgrade & Uninstall (By Platform)
 
 ### Requirements
-- **Antigravity** (App, IDE, or CLI `1.6+`), **Claude Code**, or **OpenAI Codex CLI**
-- **Python 3.9+** (standard library only — zero external packages)
-- **Bash**
+- **Antigravity** (App, IDE, or CLI `1.6+`), **Claude Code** (`2.1+`), or **OpenAI Codex CLI** (`0.180+`)
+- **Python 3.9+** (standard library only — zero external packages) and **Bash**
 
-### 1. Antigravity *(1-Command Native Plugin)*
+### 1. Antigravity
 
-```bash
-agy plugin install https://github.com/trimarketer/trimarketer-vibecoding
-agy plugin list
-```
+- **Fresh Install / Upgrade from `v2.3.0`:**
+  ```bash
+  agy plugin install https://github.com/trimarketer/trimarketer-vibecoding
+  ```
+- **Verify Enabled:**
+  ```bash
+  agy plugin list
+  ```
+  Confirm `trimarketer-vibecoding (enabled, 2.3.1)` shows **3 skills, 1 agent, 1 rule, 1 hook**.
+- **Uninstall:**
+  ```bash
+  agy plugin uninstall trimarketer-vibecoding
+  ```
+  *(Contributor symlink alternative: `python3 scripts/install.py --target antigravity --scope global` and `--uninstall`; refuses to overwrite or delete an unowned directory.)*
 
-- Installs **3 skills, 1 agent, 1 rule, and 1 hook** with `0` warnings under `agy plugin validate . --strict`.
-- **Update:** Re-run `agy plugin install https://github.com/trimarketer/trimarketer-vibecoding`.
-- **Uninstall:** `agy plugin uninstall trimarketer-vibecoding` (or toggle/uninstall in **Customizations → Plugins**).
-- **Contributor symlink mode:**
+### 2. Claude Code
+
+- **Fresh Install (Recommended — installs skills, verifier `.md`, `PreToolUse` hook, and fenced `CLAUDE.md` gate):**
   ```bash
   git clone https://github.com/trimarketer/trimarketer-vibecoding.git
-  cd trimarketer-vibecoding && python3 scripts/install.py --target antigravity --scope global
+  cd trimarketer-vibecoding
+
+  # Global (~/.claude/)
+  python3 scripts/install.py --target claude --scope global
+
+  # Or single project (<project>/.claude/ + <project>/CLAUDE.md)
+  python3 scripts/install.py --target claude --scope project --project-dir /path/to/your-repo
+  ```
+- **Upgrade from `v2.3.0`:**
+  ```bash
+  cd /path/to/trimarketer-vibecoding && git pull
+  python3 scripts/install.py --target claude --scope global
+  ```
+  Unmodified `v2.3.0` files are recognized automatically by SHA-256 digest and upgraded to `v2.3.1` with `--platform claude` hook wiring and `.trimarketer-vibecoding-manifest.json` ownership tracking. Any custom files (e.g., `custom.md`), sibling `PreToolUse` handlers, or local edits are preserved (conflicts abort safely before writing).
+- **Native Plugin Alternative (Claude Code `2.1.275+`):**
+  ```text
+  /plugin install trimarketer-vibecoding --marketplace trimarketer/trimarketer-vibecoding
+  ```
+  `.claude-plugin/plugin.json` (`"agents": "./adapters/claude/agents/trimarketer-verifier.md"`) and `.claude-plugin/marketplace.json` are included for native Claude plugin loading (`"${CLAUDE_PLUGIN_ROOT}/hooks/protect-secrets.py" --platform claude`).
+- **Verify Enabled:** Run `claude plugin validate .` (for native plugin check) or inspect `/hooks` and `/agents` inside a Claude Code session to confirm `trimarketer-verifier` and `trimarketer-protect-secrets.py --platform claude` are active.
+- **Uninstall:**
+  ```bash
+  python3 scripts/install.py --target claude --scope global --uninstall
   ```
 
-### 2. Claude Code *(Idempotent Installer or Native Plugin Manifest)*
+### 3. OpenAI Codex CLI
 
-**Option A — Recommended (installs skills, verifier subagent, `PreToolUse` hook in `settings.json`, AND fenced `CLAUDE.md` rule):**
+- **Fresh Install (Recommended — installs skills, read-only TOML verifier, `PreToolUse` hook, and fenced `AGENTS.md` gate):**
+  ```bash
+  git clone https://github.com/trimarketer/trimarketer-vibecoding.git
+  cd trimarketer-vibecoding
 
-```bash
-git clone https://github.com/trimarketer/trimarketer-vibecoding.git
-cd trimarketer-vibecoding
+  # Global (~/.codex/ + ~/.agents/skills/)
+  python3 scripts/install.py --target codex --scope global
 
-# Global install (~/.claude/)
-python3 scripts/install.py --target claude --scope global
+  # Or single project (<project>/.codex/ + <project>/.agents/skills/ + <project>/AGENTS.md)
+  python3 scripts/install.py --target codex --scope project --project-dir /path/to/your-repo
+  ```
+  > **Hook trust & project relocation note:** Codex requires trusting user/project hooks when prompted (or re-trusting when hook contents change). For `--scope project`, `install.py` writes a quoted absolute script path into `<project>/.codex/hooks.json` so hooks work reliably even when Codex runs commands from nested subdirectories or folders containing spaces. If you move or rename `<project>`, re-run `python3 scripts/install.py --target codex --scope project --project-dir <new-path>` to refresh that path.
+- **Upgrade from `v2.3.0`:**
+  ```bash
+  cd /path/to/trimarketer-vibecoding && git pull
+  python3 scripts/install.py --target codex --scope global
+  ```
+- **Verify Enabled:**
+  ```bash
+  codex debug prompt-input --enable multi_agent_v2 | grep -E "trimarketer-(build|verify-setup|harden|verifier)"
+  ```
+- **Uninstall:**
+  ```bash
+  python3 scripts/install.py --target codex --scope global --uninstall
+  ```
 
-# Or single-project install (<project>/.claude/ + <project>/CLAUDE.md)
-python3 scripts/install.py --target claude --scope project --project-dir /path/to/your-repo
-```
+> **Transactional Multi-Target Install:** `python3 scripts/install.py --target all --scope global` validates preflight across all 3 platforms before writing any file (use `--dry-run` to preview) and automatically rolls back earlier targets if any mid-flight write error occurs.
 
-- Safe by design: preserves existing `CLAUDE.md` content (uses `<!-- trimarketer-vibecoding:start/end -->` fences) and merges `PreToolUse` cleanly into existing `settings.json` (fails closed without modifying files if existing JSON is malformed).
-- Preview without writing: add `--dry-run`. Cleanly revert anytime: add `--uninstall`.
+---
 
-**Option B — Native Claude Code plugin / marketplace layout:**
-This repository also ships `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` pointing to shared `./skills`, `./adapters/claude/agents`, and `./adapters/claude/hooks.json` (`${CLAUDE_PLUGIN_ROOT}`). *(Note: Claude Code plugins do not automatically inject a global `CLAUDE.md`, so Option A is recommended if you want the always-on 16-line engineering gate too.)*
+### Installer (`scripts/install.py`) vs. Native Marketplace Comparison
 
-### 3. OpenAI Codex CLI *(Idempotent Installer + Native Marketplace)*
-
-**Option A — Recommended (installs skills to `.agents/skills/`, read-only TOML verifier to `.codex/agents/`, `PreToolUse` hook in `.codex/hooks.json`, AND fenced `AGENTS.md` rule):**
-
-```bash
-git clone https://github.com/trimarketer/trimarketer-vibecoding.git
-cd trimarketer-vibecoding
-
-# Global install (~/.codex/ + ~/.agents/skills/)
-python3 scripts/install.py --target codex --scope global
-
-# Or single-project install (<project>/.codex/ + <project>/.agents/skills/ + <project>/AGENTS.md)
-python3 scripts/install.py --target codex --scope project --project-dir /path/to/your-repo
-```
-
-- Preview with `--dry-run`; remove cleanly anytime with `--uninstall` (existing `AGENTS.md` and custom hooks stay untouched).
-
-**Option B — Native Codex CLI Plugin Marketplace *(skills bundle)*:**
-
-```bash
-codex plugin marketplace add /path/to/trimarketer-vibecoding
-codex plugin add trimarketer-vibecoding@trimarketer-vibecoding
-```
-
-*(Note: Codex CLI currently loads user/project `PreToolUse` hooks from `~/.codex/hooks.json` or `.codex/hooks.json` rather than plugin bundles, so run Option A if you want the `apply_patch` + `Bash` safety hook and read-only `trimarketer-verifier.toml` subagent wired automatically.)*
-
-> **Install all three at once:** `python3 scripts/install.py --target all --scope global`
+| Platform & Method | `3` Shared Skills | Always-On Rule (`≤16` lines) | `trimarketer-verifier` Subagent | `PreToolUse` Safety Hook | Ownership & Rollback |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Antigravity:** `agy plugin install <url>` | Yes | Yes (`rules/AGENTS.md`) | Yes (`agents/*.md`) | Yes (`hooks.json`) | Managed by `agy` CLI |
+| **Claude Code:** `scripts/install.py --target claude` | Yes | Yes (fenced `CLAUDE.md`) | Yes (`.claude/agents/*.md`) | Yes (handler-merged `settings.json`) | SHA-256 manifest + rollback |
+| **Claude Code:** Native `.claude-plugin/` | Yes | Manual (`CLAUDE.md` not injected by plugins) | Yes (`./adapters/claude/agents/trimarketer-verifier.md`) | Yes (`${CLAUDE_PLUGIN_ROOT}`) | Managed by Claude plugin cache |
+| **OpenAI Codex:** `scripts/install.py --target codex` | Yes (`.agents/skills/`) | Yes (fenced `AGENTS.md`) | Yes (`.codex/agents/*.toml`) | Yes (handler-merged `.codex/hooks.json`) | SHA-256 manifest + rollback |
+| **OpenAI Codex:** `codex plugin marketplace add` + `plugin add` | Yes | Manual (`AGENTS.md` separate) | Manual (`.codex/agents/` separate) | Not bundled (`plugin_hooks` removed in Codex CLI) | Managed by Codex plugin cache |
 
 ---
 
 ## Adopting Safely in Existing (Brownfield) Projects
 
-Most real-world AI coding happens inside **existing repositories**—often built across multiple sessions or models, with partial tests, dirty working trees, or `>600`-line files. `trimarketer.vibecoding` treats safe brownfield takeover as a primary workflow.
-
 ### 1. Day-1 Safe Onboarding *(Zero Application-Code Changes)*
-
-Paste this prompt into Antigravity, Claude Code, or Codex to establish a truthful verification baseline before changing any business logic:
 
 ```text
 Onboard this existing project to trimarketer.vibecoding safely (Brownfield mode — do NOT modify application code).
@@ -132,42 +151,64 @@ Activate the `trimarketer-build` skill first.
 
 ---
 
+## Safety Model, Platform Permission Matrix & Limitations
+
+`hooks/protect-secrets.py` executes locally via Python 3.9+ stdlib (`shlex` POSIX tokenizer) in ~15 ms with **0 extra LLM calls** and enforces each platform's exact `PreToolUse` permission protocol via `--platform antigravity|claude|codex`:
+
+| Action Category | Antigravity (`--platform antigravity`) | Claude Code (`--platform claude`) | OpenAI Codex (`--platform codex`) |
+| :--- | :--- | :--- | :--- |
+| **Normal / safe calls & `.env.example`/`.sample`/`.template`/`.schema`** | `{"decision": "allow"}` | **Empty stdout + `exit 0`** *(neutral passthrough — never bypasses Claude's interactive permission prompts)* | **Empty stdout + `exit 0`** *(neutral passthrough)* |
+| **Direct secret file writes/edits/patches** (`.env*`, `.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.p8`, `id_rsa`, `id_ed25519`, `id_ecdsa`, `id_dsa`, `.netrc`, `.pypirc`) | `{"decision": "deny"}` (`write_file`, `edit_file`) | `permissionDecision: "deny"` (`Write`, `Edit`, `MultiEdit`, `NotebookEdit`) | `permissionDecision: "deny"` (`Write`, `Edit`, `apply_patch` across `Add/Update/Delete File` & `Move to` source + dest) |
+| **Secret file reads (`read_file` / `Read`)** | `{"decision": "force_ask"}` | `permissionDecision: "ask"` | `permissionDecision: "deny"` *(Codex `PreToolUse` does not support `ask`; instructs manual review)* |
+| **Destructive git (`push -f`/`+refspec`, `reset --hard`, `clean -f`, `git add <secret>`) & shell writes to secrets (`>`, `>>`, `cp`, `mv`, `tee`, `sed -i`)** | `{"decision": "force_ask"}` (`run_command`) | `permissionDecision: "ask"` (`Bash`) | `permissionDecision: "deny"` + manual terminal guidance (`Bash`) |
+| **Malformed stdin / unknown tool** | Fail-open `{"decision": "allow"}` | Fail-open empty stdout (`exit 0`) | Fail-open empty stdout (`exit 0`) |
+
+### Honest Threat-Model Boundaries & Required Permissions
+- **Not an OS sandbox / no total shell-read guarantee:** Arbitrary shell commands that read files inside `run_command`/`Bash` (e.g., custom scripts or `cat`), network calls, and subagent execution remain governed by each host's terminal permission and sandbox settings (`sandbox_mode = "read-only"` on Codex; `Read, Grep, Glob, Bash` on Claude Code; `read_file, run_command` on Antigravity) plus mandatory pre/post `git status --porcelain` verifier snapshots.
+- **Required local permissions:** Write access to the chosen install scope (`~/.gemini/config/plugins`, `~/.claude`, `~/.codex`, `~/.agents/skills`, or `<project>/.claude` / `<project>/.codex`), plus interactive hook trust confirmation on Codex CLI.
+
+---
+
+## 3-Level Verification Matrix & Self-Verification
+
+`trimarketer.vibecoding` distinguishes three strict levels of verification proof rather than conflating unit tests with live CLI sessions:
+
+| Platform | Level 1: Installed Files, Ownership & Hook Protocol | Level 2: Native CLI Loads / Validates Components | Level 3: Live In-Session Hook Interception |
+| :--- | :--- | :--- | :--- |
+| **Antigravity (`1.6+`)** | **Verified** (`tests/test_protect_secrets.py`, `test_verify_harness.py`, `test_v231_regressions.py`) | **Verified** (`agy plugin validate . --strict --json` -> `exit 0`, `"findings": []`; `agy plugin list`) | **Verified** when plugin is enabled in Antigravity session |
+| **OpenAI Codex (`0.180+`)** | **Verified** (`tests/test_multi_platform.py`, `test_v231_regressions.py` with spaces & nested subdirs) | **Verified** in isolated `CODEX_HOME` (`codex plugin marketplace add`, `codex plugin add`, `codex debug prompt-input --enable multi_agent_v2`) | Requires trusted `hooks.json` inside an authenticated live `codex` turn |
+| **Claude Code (`2.1.358`)** | **Verified** (`tests/test_multi_platform.py`, `test_v231_regressions.py` with spaced `CLAUDE_PLUGIN_ROOT`) | **Verified** (`claude plugin validate .` & `claude plugin validate .claude-plugin/plugin.json` -> `Validation passed`; `./scripts/verify.sh --require-all-clis` -> `exit 0`) | Requires an authenticated live `claude` session |
+
+Run deterministic self-verification (portable across macOS & Linux):
+
+```bash
+./scripts/verify.sh
+```
+
+Enforce full 3-CLI release sign-off (fails closed with `INCOMPLETE` exit code `2` if any of `agy`, `claude`, or `codex` is missing on `PATH`):
+
+```bash
+./scripts/verify.sh --require-all-clis
+```
+
+For multi-user shared checkouts requiring group-writable (`g+w`) permissions:
+
+```bash
+python3 scripts/check_hygiene.py --check-shared-perms
+```
+
+---
+
 ## Landscape Comparison (Architectural Properties)
 
 | Dimension | Raw Prompting ("Vibe Coding") | `github/spec-kit` | `obra/superpowers` | `trimarketer.vibecoding` |
 | :--- | :--- | :--- | :--- | :--- |
-| **Primary model & scope** | Ad-hoc chat instructions | Cross-agent SDD CLI (`specify`) & `/speckit.*` artifact pipeline (greenfield + brownfield `--here`) | Comprehensive multi-platform skill library (~14 skills: brainstorm, worktrees, TDD, subagent or single-context `executing-plans`) | Lightweight multi-platform framework (**Antigravity + Claude Code + Codex**) with one shared source of truth, deterministic hooks, fail-closed runtime harnesses, and bounded audits |
+| **Primary model & scope** | Ad-hoc chat instructions | Cross-agent SDD CLI (`specify`) & `/speckit.*` artifact pipeline (greenfield + brownfield `--here`) | Comprehensive multi-platform skill library (~14 skills: brainstorm, worktrees, TDD, subagent or single-context `executing-plans`) | Lightweight multi-platform framework (**Antigravity + Claude Code + Codex**) with one shared source of truth, platform-isolated hooks, fail-closed harnesses, and bounded audits |
 | **Always-on context footprint** | `0 B` | Per-command slash templates + `constitution.md` | Bootstrap skill router + on-demand skills | **`16` lines / `~1.9 KB`** (each platform rule mechanically capped at `≤30` lines / `3,000 B` by CI) |
 | **External dependencies** | None | Python CLI (`uv` / `specify-cli`) | Platform plugin / skill files | **Zero external packages** (Python 3.9+ stdlib + POSIX Bash only) |
-| **Small-fix ceremony** | None | Structured spec/plan slash flow | Structured skill chains | **Risk-first 3-Tier sizing** (low-risk Tier 1 skips spec/plan & subagent audit; high-risk 1-liners auto-escalate) |
-| **Secret & git guardrails** | Prompt reminders only | Prompt / constitution rules | Prompt / skill discipline | **Unified 0-LLM-token `PreToolUse` hook** (`deny` secret writes/`apply_patch`, `force_ask`/`ask` secret reads & destructive git/shell ops) |
+| **Secret & git guardrails** | Prompt reminders only | Prompt / constitution rules | Prompt / skill discipline | **Platform-isolated 0-LLM-token `PreToolUse` hook** (preserves native interactive prompts via empty-stdout passthrough on Claude/Codex; blocks `.env` edits/`apply_patch`) |
+| **Installer safety** | N/A | Project scaffold init | Plugin / git clone | **SHA-256 ownership manifest + handler-level JSON merge + transactional `--target all` rollback** |
 | **Runtime & review closure** | Agent self-report | Task implementation checklist | TDD + subagent or batch review | **Fail-closed 5-stage `scripts/verify.sh`** (`PASS` / audited `N/A` / `INCOMPLETE` exit `2`) + 1 `<base-sha>` auditor capped at 2 rounds |
-
-> **Note on verifiable claims:** The table above compares concrete architectural mechanisms (byte budgets, dependency counts, hook enforcement, and exit-code contracts) rather than claiming universal token or speed superiority across models.
-
----
-
-## Safety Model & Multi-Platform Verification Boundaries
-
-`trimarketer.vibecoding` separates **deterministic code enforcement** from **agent instructions** so solo builders and small teams know exactly what is guaranteed mechanically:
-
-1. **Why "0-LLM-token safety hook":** `hooks/protect-secrets.py` runs locally via Python 3 stdlib (`shlex` POSIX tokenizer) in ~15 ms with **zero extra LLM API calls** (the active coding conversation still uses normal model context).
-2. **Unified Dual-Dialect `PreToolUse` Protection (`hooks/protect-secrets.py`):**
-   - **Antigravity (`toolCall` → `{decision, reason}`):**
-     - `write_file` / `edit_file` on secret files (`.env*`, `.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.p8`, `id_rsa`, `id_ed25519`, `id_ecdsa`, `id_dsa`, `.netrc`, `.pypirc`) → **`deny`** (`.env.example`/`.sample`/`.template`/`.schema` → `allow`).
-     - `read_file` on secret files → **`force_ask`**.
-     - `run_command` executing destructive git ops (`push -f`/`--force`/`--force-with-lease`/`+refspec`, `reset --hard`, `clean -f/--force`, `git add <secret>`, including `git -C` & `env`/`sudo`/`sh -c` wrappers) or shell secret writes (`>`, `>>`, `cp`, `mv`, `tee`, `sed -i`) → **`force_ask`**.
-   - **Claude Code & OpenAI Codex (`tool_name` / `hook_event_name` → `{hookSpecificOutput}`):**
-     - `Write` / `Edit` / `MultiEdit` and Codex `apply_patch` (`Add File`, `Update File`, `Delete File`, `Move to`) targeting secret files → **`permissionDecision: "deny"`**.
-     - `Read` on secret files → **`permissionDecision: "ask"`**.
-     - `Bash` running destructive git ops or shell secret writes → **`permissionDecision: "ask"`**.
-3. **Platform & threat-model boundaries (Not an OS sandbox):**
-   - Arbitrary shell reads inside `run_command`/`Bash`, network access, and verifier command execution remain governed by each platform's execution sandbox (`sandbox_mode = "read-only"` on Codex; `Read/Grep/Glob/Bash` on Claude Code; `read_file/run_command` on Antigravity) plus mandatory pre/post `git status --porcelain` integrity snapshots.
-   - **Intentional Fail-Open on Malformed Stdin:** Unparseable JSON or unrecognized tool names return `allow` (`exit 0`) so IDE/CLI updates never deadlock your session.
-4. **Honest Platform Verification Coverage:**
-   - **Antigravity (`1.6+`):** Verified end-to-end via `agy plugin validate . --strict --json` (`0` findings), `agy plugin install`, unit tests, and matcher-routed smoke checks.
-   - **OpenAI Codex CLI (`0.180+`):** Verified via isolated `CODEX_HOME` `codex plugin marketplace add` + `codex plugin add`, TOML parsing, `apply_patch` + `Bash` protocol tests, and `scripts/install.py` round-trips.
-   - **Claude Code:** Verified via `.claude-plugin/{plugin,marketplace}.json` schema checks, `${CLAUDE_PLUGIN_ROOT}` matcher-routed `hookSpecificOutput` protocol tests (`Read`/`Write`/`Edit`/`MultiEdit`/`Bash`), and `scripts/install.py` round-trips in `/tmp` *(live interactive `claude` CLI session testing requires a machine with Claude Code installed)*.
 
 ---
 
@@ -175,69 +216,48 @@ Activate the `trimarketer-build` skill first.
 
 ```text
 trimarketer-vibecoding/
-├── plugin.json                              # Antigravity plugin manifest (v2.3.0) + logo
+├── plugin.json                              # Antigravity plugin manifest (v2.3.1) + logo
 ├── assets/logo.svg                          # Minimal geometric plugin badge (128x128, <1 KB)
-├── hooks.json                               # Antigravity PreToolUse matcher
+├── hooks.json                               # Antigravity PreToolUse (--platform antigravity)
 ├── rules/AGENTS.md                          # Antigravity always-on coding gate (≤30 lines / ≤3,000 B)
 ├── agents/trimarketer-verifier.md           # Antigravity fresh-context auditor
 ├── .claude-plugin/
-│   ├── plugin.json                          # Claude Code plugin manifest (v2.3.0)
-│   └── marketplace.json                     # Claude Code marketplace catalog
+│   ├── plugin.json                          # Claude Code plugin manifest (v2.3.1, .md agent path)
+│   └── marketplace.json                     # Claude Code marketplace catalog (v2.3.1)
 ├── .codex-plugin/
-│   └── plugin.json                          # Codex plugin manifest (v2.3.0)
+│   └── plugin.json                          # Codex plugin manifest (v2.3.1)
 ├── .agents/
 │   ├── plugins/marketplace.json             # Codex CLI marketplace catalog
 │   └── rules/repo-constitution.md           # Repo-only contributor rules (clean under agy --strict)
 ├── adapters/
-│   ├── claude/                              # Thin Claude Code adapter (CLAUDE.md, hooks.json, verifier .md)
-│   └── codex/                               # Thin Codex adapter (AGENTS.md, hooks.json, read-only verifier .toml)
+│   ├── claude/                              # Claude adapter (CLAUDE.md, quoted hooks.json --platform claude, verifier .md)
+│   └── codex/                               # Codex adapter (AGENTS.md, hooks.json --platform codex, verifier .toml)
 ├── hooks/
-│   └── protect-secrets.py                   # Unified 0-LLM-token guard (Antigravity + Claude Code + Codex)
+│   └── protect-secrets.py                   # 3-platform 0-LLM-token PreToolUse guard (--platform antigravity|claude|codex)
 ├── skills/                                  # Single source of truth shared across all 3 platforms
 │   ├── trimarketer-build/                   #   Risk-first 3-Tier workflow + templates (verify.template.sh, spec, plan)
 │   ├── trimarketer-verify-setup/            #   Fail-closed runtime harness setup (PASS / N/A / INCOMPLETE exit 2)
 │   └── trimarketer-harden/                  #   Periodic anti-slop cleanup & 0-LLM-token rule promotion
 ├── scripts/
-│   ├── install.py                           # Zero-dependency idempotent installer/uninstaller (global & project)
-│   ├── verify.sh                            # Self-verification harness (5 fail-closed stages)
+│   ├── install.py                           # Ownership-tracked, transactional multi-platform installer/uninstaller
+│   ├── verify.sh                            # Self-verification harness (5 stages + --require-all-clis gate)
 │   └── check_hygiene.py                     # Version sync, context budgets, multi-platform schemas & g+w check
 ├── tests/
 │   ├── test_protect_secrets.py              # Locked tests for Antigravity PreToolUse guard
 │   ├── test_check_hygiene.py                # Locked tests for hygiene, budgets & strict layout
 │   ├── test_verify_harness.py               # Locked tests for fail-closed Stage [5/5] & matcher dispatch
-│   └── test_multi_platform.py               # Locked tests for Claude/Codex hook dialect, adapters, installer & Codex CLI
+│   ├── test_multi_platform.py               # Locked tests for Claude/Codex adapters, installer & Codex CLI
+│   └── test_v231_regressions.py             # Locked v2.3.1 regressions (AC1-AC6 permission isolation & rollback)
 ├── specs/feature-map.md                     # Living map of all surfaces and runtime proofs
-├── .github/workflows/ci.yml                 # GitHub Actions CI (Ubuntu) running ./scripts/verify.sh
+├── .github/workflows/ci.yml                 # GitHub Actions CI + release-cli-gate (--require-all-clis)
 ├── CONTRIBUTING.md
 └── LICENSE                                  # MIT
 ```
 
-## Self-Verification
-
-```bash
-./scripts/verify.sh
-```
-
-If Antigravity CLI (`agy`) or Codex CLI (`codex`) is installed, `./scripts/verify.sh` automatically validates strict Antigravity packaging and isolated Codex marketplace/plugin installation as well. For multi-user shared checkouts requiring group-writable (`g+w`) permissions:
-
-```bash
-python3 scripts/check_hygiene.py --check-shared-perms
-```
-
 ## Acknowledgements
 
-`trimarketer.vibecoding` is an independent open-source implementation written from scratch, inspired by engineering practices shared across the agentic coding community:
+`trimarketer.vibecoding` is an independent open-source implementation written from scratch, inspired by engineering practices shared across the agentic coding community: **Lauren Tan** (`pstack` `/create-verification-skill`, Inverse Trust Pyramid), **Thariq Shihipar (`@trq212`)**, **`github/spec-kit`**, **`obra/superpowers`**, **Every Compound Engineering**, and **Anthropic `CLAUDE.md` best practices**.
 
-- **Lauren Tan** (`pstack` `/create-verification-skill`, Inverse Trust Pyramid, and Dual-Mode Spark vs. Harden)
-- **Thariq Shihipar (`@trq212`)** (interview-driven specs, interactive HTML mockups, and clean-slate resets)
-- **`github/spec-kit`** (constitution, spec, plan, and task separation)
-- **`obra/superpowers`** (disciplined TDD and diff-scoped review workflows)
-- **Every Compound Engineering** & **Anthropic `CLAUDE.md` best practices** (lean context, deterministic hooks over prose, and compounding lessons)
+## Contributing & License
 
-## Contributing
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md). Zero external dependencies, small atomic PRs, and green `./scripts/verify.sh` are required.
-
-## License
-
-[MIT](./LICENSE) — Copyright (c) 2026 TriMarketer.
+See [CONTRIBUTING.md](./CONTRIBUTING.md). Licensed under [MIT](./LICENSE) — Copyright (c) 2026 TriMarketer.

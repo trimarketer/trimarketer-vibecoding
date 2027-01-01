@@ -32,7 +32,15 @@ def _read_json(path: str) -> dict:
         return json.load(f)
 
 
-def run_claude_codex_hook(tool_name: str, tool_input: dict) -> dict:
+def run_claude_codex_hook(
+    tool_name: str, tool_input: dict, platform: str = "claude"
+) -> dict | None:
+    """
+    Execute protect-secrets.py with explicit --platform ('claude' or 'codex').
+    Per official Claude Code & Codex hooks specs (v2.3.1 AC1):
+    - Neutral/safe calls exit 0 with EMPTY stdout (returning None here so native permission prompts stay intact).
+    - Blocked/confirmation-gated calls return the nested `hookSpecificOutput` dict.
+    """
     payload = {
         "session_id": "sess_test_1",
         "cwd": "/tmp/project",
@@ -41,7 +49,7 @@ def run_claude_codex_hook(tool_name: str, tool_input: dict) -> dict:
         "tool_input": tool_input,
     }
     proc = subprocess.run(
-        [sys.executable, HOOK_SCRIPT],
+        [sys.executable, HOOK_SCRIPT, "--platform", platform],
         input=json.dumps(payload),
         text=True,
         capture_output=True,
@@ -51,6 +59,8 @@ def run_claude_codex_hook(tool_name: str, tool_input: dict) -> dict:
         raise AssertionError(
             f"Hook exited {proc.returncode}; stdout={proc.stdout!r}; stderr={proc.stderr!r}"
         )
+    if not proc.stdout.strip():
+        return None
     data = json.loads(proc.stdout)
     hso = data.get("hookSpecificOutput")
     if not isinstance(hso, dict):
@@ -65,14 +75,15 @@ class TestProtectSecretsClaudeCodexDialect(unittest.TestCase):
         for tool in ("Write", "Edit"):
             for secret in (".env", "/tmp/.env.local", "/home/u/.ssh/id_rsa", "certs/server.key", ".netrc"):
                 with self.subTest(tool=tool, secret=secret):
-                    res = run_claude_codex_hook(tool, {"file_path": secret})
+                    res = run_claude_codex_hook(tool, {"file_path": secret}, platform="claude")
+                    assert res is not None
                     self.assertEqual(res.get("permissionDecision"), "deny")
                     self.assertTrue(res.get("permissionDecisionReason"))
 
             for safe in (".env.example", ".env.sample", ".env.template", ".env.schema", "src/app.py"):
                 with self.subTest(tool=tool, safe=safe):
-                    res = run_claude_codex_hook(tool, {"file_path": safe})
-                    self.assertEqual(res.get("permissionDecision"), "allow")
+                    res = run_claude_codex_hook(tool, {"file_path": safe}, platform="claude")
+                    self.assertIsNone(res)
 
         res_multi_deny = run_claude_codex_hook(
             "MultiEdit",
@@ -80,26 +91,30 @@ class TestProtectSecretsClaudeCodexDialect(unittest.TestCase):
                 "file_path": "src/app.py",
                 "edits": [{"file_path": ".env.production", "old_string": "a", "new_string": "b"}],
             },
+            platform="claude",
         )
+        assert res_multi_deny is not None
         self.assertEqual(res_multi_deny.get("permissionDecision"), "deny")
 
         res_multi_allow = run_claude_codex_hook(
             "MultiEdit",
             {"file_path": ".env.example", "edits": [{"old_string": "a", "new_string": "b"}]},
+            platform="claude",
         )
-        self.assertEqual(res_multi_allow.get("permissionDecision"), "allow")
+        self.assertIsNone(res_multi_allow)
 
     def test_asks_on_read_secrets_and_allows_templates(self) -> None:
         for secret in (".env", "/tmp/app/.env.production", "keys/id_ed25519", "AuthKey_1.p8", ".pypirc"):
             with self.subTest(secret=secret):
-                res = run_claude_codex_hook("Read", {"file_path": secret})
+                res = run_claude_codex_hook("Read", {"file_path": secret}, platform="claude")
+                assert res is not None
                 self.assertEqual(res.get("permissionDecision"), "ask")
                 self.assertTrue(res.get("permissionDecisionReason"))
 
         for safe in (".env.example", ".env.template", "README.md", "src/index.ts"):
             with self.subTest(safe=safe):
-                res = run_claude_codex_hook("Read", {"file_path": safe})
-                self.assertEqual(res.get("permissionDecision"), "allow")
+                res = run_claude_codex_hook("Read", {"file_path": safe}, platform="claude")
+                self.assertIsNone(res)
 
     def test_asks_on_destructive_bash_and_allows_safe_bash(self) -> None:
         risky = [
@@ -112,7 +127,8 @@ class TestProtectSecretsClaudeCodexDialect(unittest.TestCase):
         ]
         for cmd in risky:
             with self.subTest(cmd=cmd):
-                res = run_claude_codex_hook("Bash", {"command": cmd})
+                res = run_claude_codex_hook("Bash", {"command": cmd}, platform="claude")
+                assert res is not None
                 self.assertEqual(res.get("permissionDecision"), "ask")
                 self.assertTrue(res.get("permissionDecisionReason"))
 
@@ -124,8 +140,8 @@ class TestProtectSecretsClaudeCodexDialect(unittest.TestCase):
         ]
         for cmd in safe:
             with self.subTest(cmd=cmd):
-                res = run_claude_codex_hook("Bash", {"command": cmd})
-                self.assertEqual(res.get("permissionDecision"), "allow")
+                res = run_claude_codex_hook("Bash", {"command": cmd}, platform="claude")
+                self.assertIsNone(res)
 
     def test_denies_codex_apply_patch_on_secrets_and_allows_safe_patches(self) -> None:
         secret_patches = [
@@ -136,7 +152,8 @@ class TestProtectSecretsClaudeCodexDialect(unittest.TestCase):
         ]
         for patch in secret_patches:
             with self.subTest(patch=patch.splitlines()[1]):
-                res = run_claude_codex_hook("apply_patch", {"input": patch})
+                res = run_claude_codex_hook("apply_patch", {"command": patch}, platform="codex")
+                assert res is not None
                 self.assertEqual(res.get("permissionDecision"), "deny")
                 self.assertTrue(res.get("permissionDecisionReason"))
 
@@ -148,12 +165,12 @@ class TestProtectSecretsClaudeCodexDialect(unittest.TestCase):
             "@@\n+print('ok')\n"
             "*** End Patch\n"
         )
-        res_safe = run_claude_codex_hook("apply_patch", {"input": safe_patch})
-        self.assertEqual(res_safe.get("permissionDecision"), "allow")
+        res_safe = run_claude_codex_hook("apply_patch", {"command": safe_patch}, platform="codex")
+        self.assertIsNone(res_safe)
 
     def test_claude_codex_unknown_tool_allows(self) -> None:
-        res = run_claude_codex_hook("WebSearch", {"query": ".env"})
-        self.assertEqual(res.get("permissionDecision"), "allow")
+        self.assertIsNone(run_claude_codex_hook("WebSearch", {"query": ".env"}, platform="claude"))
+        self.assertIsNone(run_claude_codex_hook("WebSearch", {"query": ".env"}, platform="codex"))
 
 
 class TestMultiPlatformManifestsAndAdapters(unittest.TestCase):
@@ -165,7 +182,7 @@ class TestMultiPlatformManifestsAndAdapters(unittest.TestCase):
 
         plugin = _read_json(plugin_path)
         self.assertEqual(plugin.get("name"), "trimarketer-vibecoding")
-        self.assertEqual(plugin.get("version"), "2.3.0")
+        self.assertEqual(plugin.get("version"), "2.3.1")
         for key in ("skills", "agents", "hooks"):
             rel = plugin.get(key)
             self.assertTrue(rel, f"Missing '{key}' in .claude-plugin/plugin.json")
@@ -190,7 +207,7 @@ class TestMultiPlatformManifestsAndAdapters(unittest.TestCase):
             ("Edit", {"file_path": "id_rsa"}, "deny"),
             ("MultiEdit", {"file_path": ".env.local"}, "deny"),
             ("Bash", {"command": "git push -f origin main"}, "ask"),
-            ("Bash", {"command": "git status"}, "allow"),
+            ("Bash", {"command": "git status"}, None),
         ):
             cmds = [
                 h["command"]
@@ -206,8 +223,11 @@ class TestMultiPlatformManifestsAndAdapters(unittest.TestCase):
                 cmds[0], shell=True, cwd=REPO_ROOT, env=env, input=payload, text=True, capture_output=True
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-            out = json.loads(proc.stdout)
-            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], expected)
+            if expected is None:
+                self.assertEqual(proc.stdout.strip(), "")
+            else:
+                out = json.loads(proc.stdout)
+                self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], expected)
 
         agent_md = _read_text(
             os.path.join(REPO_ROOT, "adapters", "claude", "agents", "trimarketer-verifier.md")
@@ -230,7 +250,7 @@ class TestMultiPlatformManifestsAndAdapters(unittest.TestCase):
 
         plugin = _read_json(plugin_path)
         self.assertEqual(plugin.get("name"), "trimarketer-vibecoding")
-        self.assertEqual(plugin.get("version"), "2.3.0")
+        self.assertEqual(plugin.get("version"), "2.3.1")
 
         market = _read_json(market_path)
         self.assertEqual(market.get("name"), "trimarketer-vibecoding")
@@ -240,11 +260,12 @@ class TestMultiPlatformManifestsAndAdapters(unittest.TestCase):
         pre_groups = codex_hooks.get("hooks", {}).get("PreToolUse", [])
         self.assertTrue(pre_groups)
 
+        # Per Codex hooks spec (v2.3.1 AC1): PreToolUse does not support "ask", so risky Bash & secret Read return "deny"; safe calls emit empty stdout.
         for tool_name, tool_input, expected in (
-            ("Bash", {"command": "git reset --hard"}, "ask"),
-            ("Bash", {"command": "git status"}, "allow"),
-            ("apply_patch", {"input": "*** Begin Patch\n*** Add File: .env\n+A=1\n*** End Patch\n"}, "deny"),
-            ("Read", {"file_path": ".env"}, "ask"),
+            ("Bash", {"command": "git reset --hard"}, "deny"),
+            ("Bash", {"command": "git status"}, None),
+            ("apply_patch", {"command": "*** Begin Patch\n*** Add File: .env\n+A=1\n*** End Patch\n"}, "deny"),
+            ("Read", {"file_path": ".env"}, "deny"),
             ("Write", {"file_path": ".env"}, "deny"),
             ("Edit", {"file_path": ".env"}, "deny"),
         ):
@@ -262,8 +283,11 @@ class TestMultiPlatformManifestsAndAdapters(unittest.TestCase):
                 cmds[0], shell=True, cwd=REPO_ROOT, input=payload, text=True, capture_output=True
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
-            out = json.loads(proc.stdout)
-            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], expected)
+            if expected is None:
+                self.assertEqual(proc.stdout.strip(), "")
+            else:
+                out = json.loads(proc.stdout)
+                self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], expected)
 
         toml_text = _read_text(
             os.path.join(REPO_ROOT, "adapters", "codex", "agents", "trimarketer-verifier.toml")
@@ -478,7 +502,7 @@ class TestLiveCodexCliIsolated(unittest.TestCase):
             self.assertEqual(r_add_plg.returncode, 0, msg=r_add_plg.stderr or r_add_plg.stdout)
             info = json.loads(r_add_plg.stdout)
             self.assertEqual(info.get("pluginId"), "trimarketer-vibecoding@trimarketer-vibecoding")
-            self.assertEqual(info.get("version"), "2.3.0")
+            self.assertEqual(info.get("version"), "2.3.1")
 
 
 if __name__ == "__main__":
