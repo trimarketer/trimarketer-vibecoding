@@ -1,4 +1,4 @@
-# trimarketer.vibecoding — Mandatory Engineering Gate (v2.2)
+# trimarketer.vibecoding — Mandatory Engineering Gate (v2.3)
 
 This rule applies **ONLY when the user asks to build, design, modify, refactor, debug, or fix software/code**. Ignore it completely for non-coding tasks (marketing, writing, research, general Q&A).
 

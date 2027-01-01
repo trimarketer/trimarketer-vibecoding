@@ -1,0 +1,8 @@
+{
+  "name": "trimarketer-vibecoding",
+  "version": "2.3.0",
+  "description": "Lightweight, verifiable AI coding framework for Antigravity, Claude Code, and OpenAI Codex: Spec-Anchored Planning, fail-closed Runtime Verification Harnesses, 0-LLM-token PreToolUse safety hooks, and bounded independent auditing.",
+  "author": "TriMarketer",
+  "repository": "https://github.com/trimarketer/trimarketer-vibecoding",
+  "skills": "./skills/"
+}

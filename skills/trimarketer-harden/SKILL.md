@@ -1,14 +1,14 @@
 ---
 name: trimarketer-harden
 description: >-
-  Periodic codebase hardening and anti-slop cleanup workflow for trimarketer.vibecoding v2.2
+  Periodic codebase hardening and anti-slop cleanup workflow for trimarketer.vibecoding v2.3
   (inspired by Lauren Tan's Inverse Trust Pyramid & Dual-Mode Spark vs Harden). Use when
   the user wants to clean up AI-generated slop, remove permission-slip comments, split
   bloated files, tighten types/security, or convert recurring AGENTS.md/git lessons into
   deterministic 0-LLM-token linter/compiler rules before packaging or releasing.
 ---
 
-# trimarketer-harden — Periodic Hardening & Trust Pyramid Upgrade (v2.2)
+# trimarketer-harden — Periodic Hardening & Trust Pyramid Upgrade (v2.3)
 
 > **Goal:** Reverse entropy after rapid feature building. Push recurring prose rules down the **Inverse Trust Pyramid** into 0-LLM-token deterministic checks (types, linters, tests), eliminate AI slop, and leave the codebase cleaner without breaking behavior.
 

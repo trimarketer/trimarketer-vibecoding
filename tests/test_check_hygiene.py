@@ -32,9 +32,44 @@ def make_clean_fixture(base_dir: str) -> str:
         "plugin.json": json.dumps(
             {
                 "name": "trimarketer-vibecoding",
-                "version": "2.2.0",
+                "version": "2.3.0",
                 "description": "Test fixture plugin",
                 "logo": "assets/logo.svg",
+            }
+        ),
+        ".claude-plugin/plugin.json": json.dumps(
+            {
+                "name": "trimarketer-vibecoding",
+                "version": "2.3.0",
+                "skills": "./skills",
+                "agents": "./adapters/claude/agents",
+                "hooks": "./adapters/claude/hooks.json",
+            }
+        ),
+        ".claude-plugin/marketplace.json": json.dumps(
+            {
+                "name": "trimarketer-vibecoding",
+                "version": "2.3.0",
+                "owner": {"name": "TriMarketer"},
+                "plugins": [{"name": "trimarketer-vibecoding", "source": "./"}],
+            }
+        ),
+        ".codex-plugin/plugin.json": json.dumps(
+            {
+                "name": "trimarketer-vibecoding",
+                "version": "2.3.0",
+                "skills": "./skills/",
+            }
+        ),
+        ".agents/plugins/marketplace.json": json.dumps(
+            {
+                "name": "trimarketer-vibecoding",
+                "plugins": [
+                    {
+                        "name": "trimarketer-vibecoding",
+                        "source": {"source": "local", "path": "."},
+                    }
+                ],
             }
         ),
         "assets/logo.svg": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"></svg>\n',
@@ -56,24 +91,71 @@ def make_clean_fixture(base_dir: str) -> str:
                 }
             }
         ),
+        "adapters/claude/hooks.json": json.dumps(
+            {
+                "hooks": {
+                    "PreToolUse": [
+                        {
+                            "matcher": "Read|Write|Edit|MultiEdit|Bash",
+                            "hooks": [
+                                {
+                                    "type": "command",
+                                    "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/protect-secrets.py",
+                                    "timeout": 10,
+                                }
+                            ],
+                        }
+                    ]
+                }
+            }
+        ),
+        "adapters/claude/CLAUDE.md": "# trimarketer.vibecoding — Mandatory Gate (v2.3)\n",
+        "adapters/claude/agents/trimarketer-verifier.md": (
+            "---\nname: trimarketer-verifier\ndescription: v2.3\ntools: Read, Grep, Glob, Bash\n---\n"
+        ),
+        "adapters/codex/hooks.json": json.dumps(
+            {
+                "hooks": {
+                    "PreToolUse": [
+                        {
+                            "matcher": "Bash|apply_patch|Read|Write|Edit",
+                            "hooks": [
+                                {
+                                    "type": "command",
+                                    "command": "python3 ./hooks/protect-secrets.py",
+                                    "timeout": 10,
+                                }
+                            ],
+                        }
+                    ]
+                }
+            }
+        ),
+        "adapters/codex/AGENTS.md": "# trimarketer.vibecoding — Mandatory Gate (v2.3)\n",
+        "adapters/codex/agents/trimarketer-verifier.toml": (
+            'name = "trimarketer-verifier"\n'
+            'description = "v2.3 auditor"\n'
+            'sandbox_mode = "read-only"\n'
+            'developer_instructions = "Audit v2.3"\n'
+        ),
         "hooks/protect-secrets.py": "#!/usr/bin/env python3\nprint('{\"decision\":\"allow\"}')\n",
-        "README.md": "# trimarketer.vibecoding (v2.2.0)\n",
+        "README.md": "# trimarketer.vibecoding (v2.3.0)\n",
         ".agents/rules/repo-constitution.md": "# Project Constitution\n\nPrimary verify: `./scripts/verify.sh`\n",
         "specs/feature-map.md": "# Living Feature Map\n\n- hooks/protect-secrets.py\n",
-        "rules/AGENTS.md": "# trimarketer.vibecoding — Mandatory Engineering Gate (v2.2)\n",
+        "rules/AGENTS.md": "# trimarketer.vibecoding — Mandatory Engineering Gate (v2.3)\n",
         "agents/trimarketer-verifier.md": (
-            "---\nname: trimarketer-verifier\ndescription: v2.2\n---\n"
-            "# trimarketer-verifier (v2.2)\n"
+            "---\nname: trimarketer-verifier\ndescription: v2.3\n---\n"
+            "# trimarketer-verifier (v2.3)\n"
         ),
         "skills/trimarketer-build/SKILL.md": (
-            "---\nname: trimarketer-build\ndescription: v2.2\n---\n"
-            "# trimarketer-build (v2.2)\n"
+            "---\nname: trimarketer-build\ndescription: v2.3\n---\n"
+            "# trimarketer-build (v2.3)\n"
         ),
         "skills/trimarketer-harden/SKILL.md": (
-            "---\nname: trimarketer-harden\ndescription: v2.2\n---\n"
+            "---\nname: trimarketer-harden\ndescription: v2.3\n---\n"
         ),
         "skills/trimarketer-verify-setup/SKILL.md": (
-            "---\nname: trimarketer-verify-setup\ndescription: v2.2\n---\n"
+            "---\nname: trimarketer-verify-setup\ndescription: v2.3\n---\n"
         ),
     }
     for rel, content in files.items():
@@ -122,7 +204,7 @@ class TestCheckHygiene(unittest.TestCase):
             make_clean_fixture(tmp)
             rule_file = os.path.join(tmp, "rules", "AGENTS.md")
             with open(rule_file, "w", encoding="utf-8") as f:
-                f.write("# v2.2\n" + ("- rule line\n" * 31))
+                f.write("# v2.3\n" + ("- rule line\n" * 31))
             os.chmod(rule_file, 0o664)
             res = run_hygiene(tmp)
             self.assertNotEqual(res.returncode, 0)
@@ -132,7 +214,7 @@ class TestCheckHygiene(unittest.TestCase):
             make_clean_fixture(tmp)
             rule_file = os.path.join(tmp, "rules", "AGENTS.md")
             with open(rule_file, "w", encoding="utf-8") as f:
-                f.write("# v2.2\n" + ("x" * 3100) + "\n")
+                f.write("# v2.3\n" + ("x" * 3100) + "\n")
             os.chmod(rule_file, 0o664)
             res = run_hygiene(tmp)
             self.assertNotEqual(res.returncode, 0)
@@ -188,7 +270,7 @@ class TestCheckHygiene(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("matcher", res.stderr.lower())
 
-        # F02 regression: missing hook script, non-executable hook script, or missing logo file must fail
+        # F02 regression: non-executable hook script or missing logo file must fail
         with tempfile.TemporaryDirectory() as tmp:
             make_clean_fixture(tmp)
             os.chmod(os.path.join(tmp, "hooks", "protect-secrets.py"), 0o644)

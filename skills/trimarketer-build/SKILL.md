@@ -1,7 +1,7 @@
 ---
 name: trimarketer-build
 description: >-
-  Core daily solo software engineering workflow for trimarketer.vibecoding v2.2.
+  Core daily solo software engineering workflow for trimarketer.vibecoding v2.3.
   Use whenever the user asks to build, design, add features to, refactor, debug,
   or modify software in any language or stack. Enforces risk-first 3-tier sizing,
   In-Your-Own-Words + Attack-the-Premise clarification, Spec-Anchored planning,
@@ -9,7 +9,7 @@ description: >-
   (scripts/verify.sh), bounded independent auditing, and Inverse Trust Pyramid compounding.
 ---
 
-# trimarketer.vibecoding — Core Engineering Workflow (v2.2)
+# trimarketer.vibecoding — Core Engineering Workflow (v2.3)
 
 > **First Principles Anchor (Inverse Trust Pyramid):**
 > *Spec aligns intent; Types/Linters/Hooks block errors at 0 LLM tokens; Runtime Harnesses prove truth; Small loops prevent entropy; Compound pushes lessons down into code.*

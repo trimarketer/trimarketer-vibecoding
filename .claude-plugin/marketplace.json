@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "trimarketer-vibecoding",
+  "version": "2.3.0",
+  "description": "Lightweight, verifiable AI coding framework for Antigravity, Claude Code, and OpenAI Codex.",
+  "owner": {
+    "name": "TriMarketer"
+  },
+  "plugins": [
+    {
+      "name": "trimarketer-vibecoding",
+      "description": "Spec-Anchored Planning, fail-closed scripts/verify.sh runtime harness, 0-LLM-token PreToolUse safety guard, and bounded independent convergence auditing.",
+      "author": {
+        "name": "TriMarketer"
+      },
+      "source": "./",
+      "category": "development"
+    }
+  ]
+}

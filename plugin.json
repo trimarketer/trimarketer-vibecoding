@@ -1,11 +1,11 @@
 {
   "name": "trimarketer-vibecoding",
   "displayName": "trimarketer.vibecoding",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "author": "TriMarketer",
   "logo": "assets/logo.svg",
   "repository": "https://github.com/trimarketer/trimarketer-vibecoding",
-  "description": "Lightweight, verifiable AI coding framework for Antigravity: Spec-Anchored Planning, Inverse Trust Pyramid (code/linters over prose), fail-closed Runtime Verification Harnesses, deterministic PreToolUse safety hooks, independent convergence auditing, and safe Brownfield onboarding.",
+  "description": "Lightweight, verifiable AI coding framework for Antigravity, Claude Code, and OpenAI Codex: Spec-Anchored Planning, Inverse Trust Pyramid (code/linters over prose), fail-closed Runtime Verification Harnesses, 0-LLM-token PreToolUse safety hooks, bounded independent auditing, and safe Brownfield onboarding.",
   "suggestedPrompts": [
     "Onboard this existing repository safely with trimarketer-verify-setup (baseline AGENTS.md, specs/feature-map.md, and fail-closed scripts/verify.sh without changing app logic)",
     "Build a new feature with trimarketer-build starting from In Your Own Words, Attack the Premise, and clarifying questions",

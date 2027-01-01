@@ -1,14 +1,14 @@
 ---
 name: trimarketer-verify-setup
 description: >-
-  Project-local runtime verification harness generator for trimarketer.vibecoding v2.2
+  Project-local runtime verification harness generator for trimarketer.vibecoding v2.3
   (inspired by Lauren Tan's pstack /create-verification-skill). Use when setting up
   a new or existing project's verification script (scripts/verify.sh) and living
   feature map (specs/feature-map.md) so agents prove real runtime behavior instead
   of relying only on mocked unit tests.
 ---
 
-# trimarketer-verify-setup — Runtime Verification Harness Setup (v2.2)
+# trimarketer-verify-setup — Runtime Verification Harness Setup (v2.3)
 
 > **Goal:** Give both you and `trimarketer-verifier` one fail-closed command (`./scripts/verify.sh`) that proves the **real** application passes static checks, passes tests, builds, and works at runtime — without reporting false GREEN on unconfigured checks.
 
@@ -45,7 +45,7 @@ Create or update `scripts/verify.sh` (starting from [verify.template.sh](../trim
 Make sure `scripts/verify.sh` uses `set -euo pipefail`, cleans up temporary servers/files on exit, and fails loudly when anything breaks.
 
 ## Step 4: Observe (Self-Test the Harness!)
-1. Execute `./scripts/verify.sh` via `run_command`.
+1. Execute `./scripts/verify.sh` via your shell/terminal tool.
 2. Confirm every configured stage runs cleanly (no placeholder `TODO` or silent `SKIP` stages exiting `0`). If Stage `[5/5]` exits `2` (`INCOMPLETE`), report the exact missing prerequisite to the user without masking the exit code.
 3. Update the project's `AGENTS.md` to declare `./scripts/verify.sh` as the primary verification command.
 4. Report the exact command output and baseline status honestly to the user.

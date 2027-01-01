@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """
-trimarketer.vibecoding v2.2 — 0-LLM-token deterministic PreToolUse safety guard.
-- Denies direct write_file/edit_file modifications to secret files (.env*, private keys,
-  credentials), while allowing .env.example/.sample/.template/.schema.
-- Forces explicit user confirmation (force_ask) when read_file targets secret files so
-  raw secrets are not silently pulled into model context.
-- Forces explicit user confirmation (force_ask) on destructive git operations (force-push,
-  hard reset, clean -f/--force, staging secret files) and shell writes to secret files.
+trimarketer.vibecoding v2.3 — 0-LLM-token deterministic PreToolUse safety guard.
+Supports Antigravity (`toolCall` -> `{decision, reason}`) and Claude Code / OpenAI Codex
+(`tool_name` / `hook_event_name` -> `{hookSpecificOutput: {permissionDecision, ...}}`):
+- Denies direct file writes/edits/patches (write_file, edit_file, Write, Edit, MultiEdit,
+  Codex apply_patch) to secret files (.env*, private keys, .netrc, .pypirc), while allowing
+  .env.example/.sample/.template/.schema.
+- Forces explicit user confirmation (force_ask / ask) when reading secret files (read_file,
+  Read) so raw secrets are not silently pulled into model context.
+- Forces explicit user confirmation (force_ask / ask) on destructive git operations
+  (force-push, hard reset, clean -f/--force, staging secrets) and shell writes to secrets.
 """
 
 from __future__ import annotations
@@ -50,6 +53,7 @@ WRAPPER_VALUE_FLAGS = {
 SHELL_INTERPRETERS = {"sh", "bash", "zsh"}
 ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
 REFSPEC_FORCE_RE = re.compile(r"^([^:]*:)?\+.+")
+PATCH_PATH_RE = re.compile(r"^\*\*\*\s+(?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$")
 
 
 def is_secret_path(path_value: str) -> bool:
@@ -309,80 +313,162 @@ def inspect_command(cmd: str, depth: int = 0) -> str | None:
     return None
 
 
+def extract_patch_paths(patch_text: str) -> list[str]:
+    paths: list[str] = []
+    for line in patch_text.splitlines():
+        match = PATCH_PATH_RE.match(line)
+        if match:
+            paths.append(match.group(1))
+    return paths
+
+
+def _emit_antigravity(decision: str, reason: str | None = None) -> None:
+    out: dict[str, str] = {"decision": decision}
+    if reason:
+        out["reason"] = reason
+    print(json.dumps(out))
+
+
+def _emit_claude_codex(decision: str, reason: str | None = None) -> None:
+    mapped = "ask" if decision == "force_ask" else decision
+    hso: dict[str, str] = {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": mapped,
+    }
+    if reason:
+        hso["permissionDecisionReason"] = reason
+    print(json.dumps({"hookSpecificOutput": hso}))
+
+
+def _evaluate_file_paths(paths: Iterable[str], is_read: bool) -> tuple[str, str | None]:
+    for path_val in paths:
+        if is_secret_path(path_val):
+            base_name = os.path.basename(path_val.strip().strip("\"'"))
+            if is_read:
+                return (
+                    "force_ask",
+                    f"[trimarketer.vibecoding] Reading secret file '{base_name}' "
+                    "exposes sensitive values to model context. Explicit confirmation required.",
+                )
+            return (
+                "deny",
+                f"[trimarketer.vibecoding] Blocked modifying secret file '{base_name}'. "
+                "Edit secret files manually outside the agent, or update .env.example instead.",
+            )
+    return ("allow", None)
+
+
 def main() -> None:
     try:
         raw = sys.stdin.read()
         if not raw.strip():
-            print(json.dumps({"decision": "allow"}))
+            _emit_antigravity("allow")
             return
         payload = json.loads(raw)
         if not isinstance(payload, dict):
-            print(json.dumps({"decision": "allow"}))
+            _emit_antigravity("allow")
             return
     except Exception:
-        print(json.dumps({"decision": "allow"}))
+        _emit_antigravity("allow")
         return
 
+    # Dialect 1: Antigravity (`toolCall`)
     tool_call = payload.get("toolCall")
-    if not isinstance(tool_call, dict):
-        print(json.dumps({"decision": "allow"}))
-        return
-    tool_name = str(tool_call.get("name") or "")
-    raw_args = tool_call.get("args")
-    args = raw_args if isinstance(raw_args, dict) else {}
+    if isinstance(tool_call, dict):
+        tool_name = str(tool_call.get("name") or "")
+        raw_args = tool_call.get("args")
+        args = raw_args if isinstance(raw_args, dict) else {}
 
-    if tool_name in ("read_file", "write_file", "edit_file"):
-        path_val = str(
-            args.get("Path")
-            or args.get("TargetFile")
-            or args.get("AbsolutePath")
-            or args.get("path")
-            or ""
-        )
-        if is_secret_path(path_val):
-            base_name = os.path.basename(path_val.strip())
-            if tool_name == "read_file":
-                print(
-                    json.dumps(
-                        {
-                            "decision": "force_ask",
-                            "reason": (
-                                f"[trimarketer.vibecoding] Reading secret file '{base_name}' "
-                                "exposes sensitive values to model context. Explicit confirmation required."
-                            ),
-                        }
-                    )
-                )
-            else:
-                print(
-                    json.dumps(
-                        {
-                            "decision": "deny",
-                            "reason": (
-                                f"[trimarketer.vibecoding] Blocked modifying secret file "
-                                f"'{base_name}'. "
-                                "Edit secret files manually outside the agent, or update .env.example instead."
-                            ),
-                        }
-                    )
-                )
-            return
-
-    if tool_name == "run_command":
-        cmd = str(args.get("CommandLine") or args.get("command") or "")
-        reason = inspect_command(cmd)
-        if reason:
-            print(
-                json.dumps(
-                    {
-                        "decision": "force_ask",
-                        "reason": f"[trimarketer.vibecoding] {reason} Explicit confirmation required.",
-                    }
-                )
+        if tool_name in ("read_file", "write_file", "edit_file"):
+            path_val = str(
+                args.get("Path")
+                or args.get("TargetFile")
+                or args.get("AbsolutePath")
+                or args.get("path")
+                or ""
             )
+            decision, reason = _evaluate_file_paths([path_val], is_read=(tool_name == "read_file"))
+            _emit_antigravity(decision, reason)
             return
 
-    print(json.dumps({"decision": "allow"}))
+        if tool_name == "run_command":
+            cmd = str(args.get("CommandLine") or args.get("command") or "")
+            reason = inspect_command(cmd)
+            if reason:
+                _emit_antigravity(
+                    "force_ask",
+                    f"[trimarketer.vibecoding] {reason} Explicit confirmation required.",
+                )
+                return
+
+        _emit_antigravity("allow")
+        return
+
+    # Dialect 2: Claude Code / OpenAI Codex (`tool_name` / `hook_event_name`)
+    if "tool_name" in payload or "hook_event_name" in payload:
+        tool_name = str(payload.get("tool_name") or "")
+        raw_input = payload.get("tool_input")
+        tool_input = raw_input if isinstance(raw_input, dict) else {}
+
+        if tool_name == "Read":
+            path_val = str(
+                tool_input.get("file_path")
+                or tool_input.get("path")
+                or tool_input.get("Path")
+                or ""
+            )
+            decision, reason = _evaluate_file_paths([path_val], is_read=True)
+            _emit_claude_codex(decision, reason)
+            return
+
+        if tool_name in ("Write", "Edit", "MultiEdit"):
+            paths: list[str] = []
+            primary = str(
+                tool_input.get("file_path")
+                or tool_input.get("path")
+                or tool_input.get("Path")
+                or ""
+            )
+            if primary:
+                paths.append(primary)
+            edits = tool_input.get("edits")
+            if isinstance(edits, list):
+                for item in edits:
+                    if isinstance(item, dict):
+                        ep = str(item.get("file_path") or item.get("path") or "")
+                        if ep:
+                            paths.append(ep)
+            decision, reason = _evaluate_file_paths(paths, is_read=False)
+            _emit_claude_codex(decision, reason)
+            return
+
+        if tool_name == "apply_patch":
+            patch_str = str(
+                tool_input.get("input")
+                or tool_input.get("patch")
+                or tool_input.get("command")
+                or ""
+            )
+            decision, reason = _evaluate_file_paths(
+                extract_patch_paths(patch_str), is_read=False
+            )
+            _emit_claude_codex(decision, reason)
+            return
+
+        if tool_name == "Bash":
+            cmd = str(tool_input.get("command") or tool_input.get("CommandLine") or "")
+            reason = inspect_command(cmd)
+            if reason:
+                _emit_claude_codex(
+                    "force_ask",
+                    f"[trimarketer.vibecoding] {reason} Explicit confirmation required.",
+                )
+                return
+
+        _emit_claude_codex("allow")
+        return
+
+    _emit_antigravity("allow")
 
 
 if __name__ == "__main__":
